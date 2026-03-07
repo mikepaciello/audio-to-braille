@@ -1,319 +1,178 @@
 # Audio to Braille
 
-**AI-powered pipeline that converts audio talks and lectures into braille-ready files for refreshable braille displays and embossers.**
+Convert audio, text, and live talks into braille-ready files for refreshable braille displays and embossers.
 
-Upload a lecture recording, a video file, or paste a transcript. The pipeline transcribes the audio, generates a braille-optimized summary using Claude, and outputs .BRL and .BRF files ready for any refreshable braille display or embosser.
+## What It Does
 
-## Architecture
+Audio to Braille is an open-source tool that converts spoken and recorded content into braille. It serves blind and deaf-blind individuals who use refreshable braille displays or braille embossers to read.
 
-```
-┌──────────────────────────────────────────────────────────────┐
-│                    Web Interface (WCAG 2.2 AA)               │
-│       Native HTML semantics · Keyboard navigable · Screen    │
-│       reader accessible · High contrast · Skip links         │
-└────────────────────────────┬─────────────────────────────────┘
-                             │
-┌────────────────────────────▼─────────────────────────────────┐
-│                   FastAPI Backend (async)                     │
-│        Batch processing · SSE progress · File management     │
-└──┬───────────────┬─────────────────┬────────────────────┬────┘
-   │               │                 │                    │
-   ▼               ▼                 ▼                    ▼
-┌────────┐   ┌──────────┐   ┌──────────────┐   ┌──────────────┐
-│Whisper │   │  Claude   │   │   liblouis   │   │    Export     │
-│(local) │   │  (API)    │   │ (open source)│   │  .BRL .BRF   │
-│        │   │           │   │              │   │  .TXT .JSON   │
-│ Audio  │──▶│ Transcript│──▶│   Summary    │──▶│  .ZIP         │
-│ → Text │   │ → Summary │   │  → Braille   │   │              │
-└────────┘   └──────────┘   └──────────────┘   └──────────────┘
-  Stage 1       Stage 2        Stage 3            Stage 4
-```
+The tool supports two modes:
 
-## Features
+**Batch conversion** takes an audio recording or text transcript, generates a braille-optimized summary using Claude, and produces .BRL files (for refreshable displays) and .BRF files (for embossers, formatted at 40 cells per line, 25 lines per page).
 
-**Pipeline**
-- Audio transcription via faster-whisper (runs locally, 99+ languages)
-- AI summarization via Claude, optimized for linear braille reading
-- Braille translation via liblouis (UEB Grade 1 and 2, 150+ language tables)
-- Output in .BRL (raw braille), .BRF (page-formatted), and plain text
+**Live sessions** deliver real-time braille summaries during live talks. For Zoom meetings, a meeting bot joins automatically to capture the transcript. For JW Conf meetings, a companion device captures the audio through a web browser. In both cases, braille summaries arrive every 2-3 minutes and are announced by the user's screen reader.
 
-**Supported Input Formats**
-- Audio: MP3, WAV, M4A, OGG, FLAC, WMA, AAC, OPUS, WebM
-- Video: MP4, MOV, MKV (audio track is extracted automatically)
-- Text: TXT, MD, SRT, VTT
-- Paste: Direct transcript paste via the web interface
-
-**Web Interface**
-- Batch upload: process multiple files in one go
-- Paste transcript mode: skip audio, summarize text directly
-- Real-time progress via Server-Sent Events
-- Download individual files or everything as a ZIP
-
-**Accessibility (WCAG 2.2 AA)**
-- Native HTML semantics first, ARIA only where no native equivalent exists
-- Full keyboard navigation with visible focus indicators
-- Skip links to main content, form, and results
-- Screen reader announcements for all state changes
-- Minimum 44px touch targets
-- Color contrast ratios 7:1+ (AAA) for body text
-- prefers-reduced-motion and prefers-contrast: more supported
-
-## Quick Start
-
-### Prerequisites
-
-- Python 3.10+
-- liblouis (system package)
-- An Anthropic API key
-
-### Mac Users
-
-A detailed step-by-step Mac setup guide is included for non-developers. See **MAC_SETUP_GUIDE.md** for instructions that walk through every step from opening Terminal to running your first conversion.
-
-### Install
-
-```bash
-# Clone the repository
-git clone https://github.com/your-org/audio-to-braille.git
-cd audio-to-braille
-
-# Install system dependency (liblouis)
-# Ubuntu/Debian:
-sudo apt install liblouis-dev liblouis-bin python3-louis
-# macOS:
-brew install liblouis && pip3 install louis
-# Fedora:
-sudo dnf install liblouis liblouis-utils python3-louis
-
-# Install Python dependencies
-pip install -r requirements.txt
-
-# Set your Anthropic API key
-export ANTHROPIC_API_KEY="sk-ant-..."
-```
-
-### Run
-
-```bash
-# Start the web server
-python app.py
-
-# Open http://localhost:8000
-```
-
-Or use the command-line interface:
-
-```bash
-# From audio
-python cli.py --audio lecture.mp3
-
-# From transcript
-python cli.py --transcript notes.txt --style brief
-
-# Run the demo (no API key needed)
-python demo.py
-```
-
-## Using the Output Files
-
-### Refreshable Braille Displays
-
-Load the .BRL or .BRF file onto your display:
-
-| Device | Method |
-|--------|--------|
-| BrailleNote Touch | Transfer via USB/Bluetooth, open in KeyWord |
-| Humanware Brailliant | Load via BrailleTerminal or connected screen reader |
-| Freedom Scientific Focus | Open through JAWS or other screen reader |
-| APH Mantis/Chameleon | Transfer via USB, open in file manager |
-| Orbit Reader 20 | Copy to SD card, open in file manager |
-
-### Embossers
-
-Send the .BRF file directly to your embosser. Standard formatting:
-40 cells per line, 25 lines per page, form feed page breaks (all configurable).
-
-### Screen Readers
-
-The .TXT summary works with JAWS, NVDA, VoiceOver, Orca, and TalkBack.
-
-## Configuration
-
-### Summary Styles
-
-| Style | Length | Best For |
-|-------|--------|----------|
-| brief | ~150 words | Quick review, key points only |
-| detailed | ~400 words | Standard study notes |
-| extended | ~800 words | Comprehensive reference material |
-
-### Braille Tables
-
-| Table | Description |
-|-------|-------------|
-| ueb_g2 | UEB Grade 2 — contracted, standard for most use (default) |
-| ueb_g1 | UEB Grade 1 — uncontracted, letter-by-letter |
-| us_comp8 | US Computer Braille — 8-dot, for technical/code content |
-
-### Whisper Models
-
-| Model | Size | Use Case |
-|-------|------|----------|
-| tiny | 75 MB | Quick results, clear audio |
-| base | 142 MB | Balanced speed and accuracy (default) |
-| small | 466 MB | Better accuracy, slower |
-| medium | 1.5 GB | High accuracy |
-| large-v3 | 3 GB | Best accuracy, requires significant resources |
-
-## Python API
-
-```python
-from pipeline import run_pipeline
-
-# Full pipeline from audio
-result = run_pipeline(
-    audio_path="lecture.mp3",
-    summary_style="detailed",
-    braille_table="ueb_g2",
-    output_dir="./output",
-)
-
-# From text
-result = run_pipeline(
-    transcript_text="Today we discussed...",
-    summary_style="brief",
-)
-
-print(result["files"]["brf"])  # Path to braille-ready file
-```
-
-## How Braille Translation Works
-
-Grade 2 braille uses contractions to shorten text for faster reading:
+## How It Works
 
 ```
-Original:  "The technology exists and the need is urgent."
+Audio file or live speech
+    → Whisper (transcription)
+    → Claude (braille-optimized summarization)
+    → liblouis (UEB Grade 1 or Grade 2 braille translation)
+    → .BRL / .BRF output
+```
+
+Braille output example:
+
+```
 Grade 1:   ,the technology exists and the need is urgent4
 Grade 2:   ,! te*nology exi/s & ! ne$ is urg5t4
                                         (22% shorter)
 ```
 
-The pipeline uses liblouis, the industry-standard open-source braille
-translator used by NVDA, Orca, and professional transcription services.
-
-Claude is instructed to generate summaries specifically optimized for
-braille reading: short paragraphs, simple sentence structure, no visual
-formatting, spelled-out abbreviations, and clear topic sentences.
-
 ## Project Structure
 
 ```
 audio-to-braille/
-├── app.py               # FastAPI web application
-├── pipeline.py          # Core pipeline (transcribe, summarize, convert)
-├── cli.py               # Command-line interface
-├── demo.py              # Demo with sample data (no API key needed)
-├── requirements.txt     # Python dependencies
-├── README.md            # Technical documentation (this file)
-├── MAC_SETUP_GUIDE.md   # Step-by-step Mac setup for non-developers
-├── LICENSE              # MIT open source license
+├── app.py                  # FastAPI web application (batch + live)
+├── pipeline.py             # Core pipeline (transcribe, summarize, convert)
+├── chunk_accumulator.py    # Live session text buffering and segmentation
+├── live_session.py         # Live session lifecycle management
+├── cli.py                  # Command-line interface
+├── demo.py                 # Demo with sample data (no API key needed)
+├── requirements.txt        # Python dependencies
+├── .env.example            # Environment variable template
+├── LICENSE                 # MIT License
+├── MAC_SETUP_GUIDE.md      # Step-by-step Mac setup for non-developers
 ├── static/
-│   ├── index.html       # WCAG 2.2 AA compliant frontend
-│   ├── styles.css       # Accessible stylesheet
-│   └── app.js           # Client-side logic
-├── uploads/             # Temporary upload storage (created automatically)
-└── jobs/                # Processing job output (created automatically)
+│   ├── index.html          # Batch conversion web interface
+│   ├── live.html           # Live session web interface
+│   ├── help.html           # Help and documentation page
+│   ├── styles.css          # Accessible stylesheet
+│   ├── app.js              # Batch conversion client logic
+│   └── live.js             # Live session client logic
+├── uploads/                # Temporary upload storage (auto-created)
+└── jobs/                   # Processing job output (auto-created)
 ```
 
-## Accessibility Approach
+## Quick Start
 
-The web interface follows a native-first accessibility strategy: use semantic HTML elements wherever they provide the needed behavior, and reserve ARIA for patterns where no native HTML equivalent exists.
+### Prerequisites
 
-### Native HTML (no ARIA needed)
+- Python 3.10 or later
+- liblouis (braille translation library)
+- An Anthropic API key (for Claude summarization)
+- For live Zoom sessions: a Recall.ai API key
 
-The interface uses native elements for built-in semantics and keyboard behavior:
-
-| Pattern | Implementation |
-|---------|---------------|
-| Page landmarks | `<header>`, `<main>`, `<footer>` without redundant ARIA roles |
-| File upload trigger | Native `<label for="file-input">` activates file picker on click without JavaScript or role="button" |
-| File list | Native `<ul>` and `<li>` elements instead of div with role="list" |
-| Section landmarks | `<section>` with `aria-labelledby` pointing to heading |
-| Job status | Native `<output>` element carries implicit status role |
-| Collapsible options | Native `<details>` and `<summary>` elements |
-| Form controls | Native `<select>`, `<textarea>`, `<button>` with `<label>` associations |
-| Heading hierarchy | Proper `<h1>` through `<h2>` nesting |
-
-### ARIA (no native equivalent)
-
-ARIA is used only for interaction patterns with no HTML equivalent:
-
-| Pattern | Justification |
-|---------|--------------|
-| `role="tablist"`, `role="tab"`, `role="tabpanel"` | No native HTML tab element exists |
-| `role="progressbar"` with aria-valuenow | Native `<progress>` cannot be reliably custom-styled cross-browser |
-| `role="alert"` on error banner | No native element provides assertive live region behavior |
-| `aria-live="polite"` on results | No native element announces dynamic content additions to screen readers |
-| `aria-selected`, `aria-controls` on tabs | Required by the ARIA tabs pattern for screen reader navigation |
-| `aria-describedby` on form inputs | Links inputs to their help text for additional context |
-
-### WCAG 2.2 Level AA Compliance
-
-| Criterion | Implementation |
-|-----------|---------------|
-| 1.3.1 Info and Relationships | Native semantic HTML elements, proper heading hierarchy, labeled form controls |
-| 1.4.3 Contrast (Minimum) | 7:1+ body text, 4.5:1+ large text (exceeds AA, meets AAA) |
-| 1.4.10 Reflow | Responsive layout, no horizontal scroll at 320px |
-| 1.4.12 Text Spacing | CSS tolerates user text spacing overrides |
-| 2.1.1 Keyboard | All functionality keyboard accessible, arrow keys navigate tabs |
-| 2.4.1 Bypass Blocks | Skip links to main content, form, and results |
-| 2.4.7 Focus Visible | 3px accent-colored outline on all interactive elements |
-| 2.4.11 Focus Not Obscured | No overlays or sticky elements that hide focus |
-| 2.5.8 Target Size | Minimum 44x44px for all interactive elements |
-| 3.3.1 Error Identification | Errors announced via role="alert" with aria-live="assertive" |
-| 4.1.2 Name, Role, Value | Native elements provide name and role; ARIA supplements only where needed |
-| 4.1.3 Status Messages | Native `<output>` and aria-live regions announce progress and completion |
-
-The stylesheet supports `prefers-reduced-motion` (disables all animations) and `prefers-contrast: more` (increases borders, contrast, and focus indicator width).
-
-## Contributing
-
-Contributions are welcome, especially in these areas:
-
-- Additional braille language tables and localization
-- Improved Claude summarization prompts for specific domains (medical, legal, STEM)
-- Alternative transcription backends (local Whisper variants, cloud APIs)
-- User accounts and persistent job history (database integration)
-- Embosser-specific output formatting
-- Mobile responsive improvements
-- Automated WCAG testing integration (axe-core, pa11y)
-
-### Development
+### Install
 
 ```bash
-# Install dev dependencies
+# Clone the repository
+git clone https://github.com/mikepaciello/audio-to-braille.git
+cd audio-to-braille
+
+# Install liblouis
+# macOS:
+brew install liblouis
+# Ubuntu/Debian:
+sudo apt install liblouis-dev python3-louis
+
+# Install Python dependencies
 pip install -r requirements.txt
 
-# Run the server with auto-reload
-uvicorn app:app --reload --host 0.0.0.0 --port 8000
+# Set your API key
+export ANTHROPIC_API_KEY=your-key-here
+
+# Run the demo (works without API key too)
+python demo.py
 ```
 
-### Accessibility Testing
+### Run the Web Application
 
-Recommended tools for verifying accessibility:
+```bash
+python app.py
+# Open http://localhost:8000 in your browser
+```
 
-- VoiceOver (macOS): Command + F5 to toggle, test keyboard navigation and announcements
-- axe DevTools (browser extension): Automated WCAG checking
-- WAVE (browser extension): Visual accessibility evaluation
-- Keyboard only: Tab through the entire interface without a mouse
+### Run from the Command Line
+
+```bash
+# Convert an audio file
+python cli.py audio recording.mp3 --style detailed --table ueb_grade2
+
+# Convert a text file
+python cli.py text transcript.txt --style brief
+
+# Paste text directly
+python cli.py text --paste --style extended
+```
+
+## Live Sessions
+
+### Zoom (Automatic)
+
+1. Set `RECALL_API_KEY` in your environment.
+2. Start the web app: `python app.py`
+3. If running locally, start ngrok: `ngrok http 8000` and set `BASE_URL` to the ngrok URL.
+4. Open http://localhost:8000/live
+5. Select "Zoom", paste the meeting link, and click Start.
+6. A bot named "Braille Transcriber" joins the meeting automatically.
+7. Braille summaries appear every 2-3 minutes.
+
+### JW Conf (Companion Device)
+
+JW Conf meetings require a companion device because iPhone and iPad do not allow one app to capture audio from another.
+
+1. Start the web app on a Mac or PC: `python app.py`
+2. On the Mac/PC, open the JW Conf meeting via meet.jwconf.com or the JW Conf app.
+3. On the iPhone/iPad, open the live session page and select "JW Conf".
+4. Start the session. Follow the companion device setup instructions.
+5. The user hears the meeting on their iPhone/iPad as usual.
+6. Braille summaries appear on the live session page and are announced by VoiceOver to the connected Focus 40 Blue (or other refreshable braille display).
+
+## Accessibility
+
+The web interface follows a native-first accessibility strategy:
+
+- Native HTML elements are used wherever they provide the needed behavior. ARIA is reserved for patterns where no native HTML equivalent exists.
+- All interactive elements meet the 44x44px minimum touch target size.
+- Focus outlines are 3px solid on all interactive elements.
+- The live braille output uses an `<output>` element with `aria-live="polite"` so screen readers announce each new segment without interrupting reading.
+- Status messages use `role="alert"` for immediate announcement.
+- Full keyboard navigation including Ctrl+Shift+L to jump to the latest live segment.
+- WCAG 2.2 AA compliant.
+
+## Braille Output Formats
+
+**.BRL** — Raw braille Unicode. Open with a screen reader and refreshable braille display, or in any Unicode-capable text editor to see braille dot patterns.
+
+**.BRF** — Braille Ready Format. ASCII braille formatted at 40 cells per line, 25 lines per page with form-feed page breaks. Standard format for braille embossers.
+
+## Cost
+
+The Claude API costs for this tool are minimal:
+
+| Operation | Estimated Cost |
+|---|---|
+| Batch conversion (one recording) | $0.02 - $0.10 |
+| Live session, 45-minute talk | $0.05 - $0.15 |
+| Recall.ai bot (live Zoom) | $0.38 per 45 min |
+| liblouis braille translation | Free (local) |
+
+Even heavy usage (multiple talks per week, year-round) stays under $200/year in API costs.
+
+## Technology
+
+- **faster-whisper** — Local audio transcription
+- **Anthropic Claude API** — Braille-optimized summarization
+- **liblouis** — Industry-standard braille translation (used by NVDA, Orca, and professional services)
+- **FastAPI** — Async web backend with Server-Sent Events
+- **Recall.ai** — Meeting bot service for live Zoom transcript capture
 
 ## License
 
-MIT License. See LICENSE for details.
+MIT License. See [LICENSE](LICENSE) for details.
 
-## Acknowledgments
+## Contributing
 
-- [Claude](https://anthropic.com) by Anthropic — AI summarization
-- [faster-whisper](https://github.com/SYSTRAN/faster-whisper) — Audio transcription
-- [liblouis](https://liblouis.io) — Braille translation (open source, used by NVDA and Orca)
-- [Atkinson Hyperlegible](https://brailleinstitute.org/freefont) — Font designed by the Braille Institute for low-vision readability
+Contributions are welcome. Please ensure any changes maintain WCAG 2.2 AA compliance and follow the native-first accessibility approach described above.

@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Help — Audio to Braille</title>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+
+    <header>
+        <h1>Audio to Braille</h1>
+        <p>Help and documentation.</p>
+        <nav aria-label="Main navigation">
+            <ul>
+                <li><a href="/">Batch Convert</a></li>
+                <li><a href="/live">Live Session</a></li>
+                <li><a href="/help" aria-current="page">Help</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main id="main-content">
+        <h2>How It Works</h2>
+        <p>
+            Audio to Braille converts audio recordings, text transcripts, and live
+            talks into braille-ready files. The output works with refreshable braille
+            displays (like the Freedom Scientific Focus 40 Blue) and braille embossers.
+        </p>
+
+        <h3>Batch Conversion</h3>
+        <p>
+            Upload an audio file (MP3, WAV, M4A, and others) or paste a text transcript.
+            The system transcribes the audio using Whisper, generates a braille-optimized
+            summary using Claude, and translates it into Unified English Braille using
+            liblouis. You get downloadable .BRL files (for refreshable displays) and
+            .BRF files (for embossers, formatted at 40 cells per line, 25 lines per page).
+        </p>
+
+        <h3>Live Sessions (Zoom)</h3>
+        <p>
+            For live Zoom talks, enter the meeting link and click Start Live Session.
+            A meeting bot joins the Zoom call automatically, captures the transcript,
+            and delivers braille summaries every 2-3 minutes as the speaker talks.
+            Each summary appears in the braille output area and is announced by your
+            screen reader. When the talk ends, a polished final summary is generated
+            and offered for download.
+        </p>
+
+        <h3>Live Sessions (JW Conf)</h3>
+        <p>
+            JW Conf meetings require a companion device setup because iPhone and iPad
+            cannot share audio between apps. A Mac or PC joins the JW Conf meeting
+            through a web browser and captures the audio. Meanwhile, you join the
+            meeting normally on your iPhone or iPad and follow the braille summaries
+            on this web page. The companion device handles the audio capture
+            invisibly.
+        </p>
+
+        <h3>Summary Styles</h3>
+        <p>
+            Brief produces approximately 150 words, suitable for a quick overview.
+            Detailed produces approximately 400 words with key points preserved.
+            Extended produces approximately 800 words, keeping examples and supporting
+            detail. All summaries are written specifically for braille reading: short
+            paragraphs, simple sentences, no visual formatting.
+        </p>
+
+        <h3>Braille Tables</h3>
+        <p>
+            UEB Grade 2 (contracted braille) uses standard contractions like "the"
+            becoming a single cell, producing shorter output. This is the default
+            and is recommended for experienced braille readers. UEB Grade 1
+            (uncontracted) spells every word letter by letter, which is longer
+            but easier for newer braille readers.
+        </p>
+
+        <h3>Supported Braille Devices</h3>
+        <p>
+            The .BRL files work with any refreshable braille display when read through
+            a screen reader. The .BRF files work with standard braille embossers.
+            Tested with: Freedom Scientific Focus 40 Blue, VoiceOver on iOS, JAWS
+            and NVDA on Windows.
+        </p>
+
+        <h3>Keyboard Shortcuts (Live Session)</h3>
+        <p>
+            Press Ctrl+Shift+L during a live session to jump focus to the most
+            recent braille segment.
+        </p>
+
+        <h3>Source Code and License</h3>
+        <p>
+            Audio to Braille is open-source software released under the MIT License.
+            The source code is available at
+            <a href="https://github.com/mikepaciello/audio-to-braille">github.com/mikepaciello/audio-to-braille</a>.
+        </p>
+    </main>
+
+    <footer>
+        <p>Audio to Braille is open-source software under the
+            <a href="https://github.com/mikepaciello/audio-to-braille">MIT License</a>.
+        </p>
+    </footer>
+</body>
+</html>

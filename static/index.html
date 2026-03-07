@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Audio to Braille</title>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+
+    <header>
+        <h1>Audio to Braille</h1>
+        <p>Convert audio and text to braille-ready files for refreshable displays and embossers.</p>
+        <nav aria-label="Main navigation">
+            <ul>
+                <li><a href="/" aria-current="page">Batch Convert</a></li>
+                <li><a href="/live">Live Session</a></li>
+                <li><a href="/help">Help</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main id="main-content">
+        <!-- Upload Section -->
+        <section class="upload-section" aria-labelledby="upload-heading">
+            <h2 id="upload-heading">Upload Audio or Text</h2>
+
+            <form id="upload-form" enctype="multipart/form-data" novalidate>
+                <!-- Input mode tabs -->
+                <div role="tablist" aria-label="Input method">
+                    <button type="button" role="tab" id="tab-file"
+                            aria-selected="true" aria-controls="panel-file"
+                            tabindex="0">
+                        Upload File
+                    </button>
+                    <button type="button" role="tab" id="tab-text"
+                            aria-selected="false" aria-controls="panel-text"
+                            tabindex="-1">
+                        Paste Text
+                    </button>
+                </div>
+
+                <!-- File upload panel -->
+                <div role="tabpanel" id="panel-file" aria-labelledby="tab-file">
+                    <div id="drop-zone" class="drop-zone">
+                        <label for="file-input" class="drop-zone-label">
+                            Choose a file or drag it here
+                            <span class="drop-zone-hint">
+                                Audio: MP3, WAV, M4A, OGG, FLAC, AAC, OPUS, WEBM (up to 500 MB)
+                                <br>Text: TXT, MD, SRT, VTT
+                            </span>
+                        </label>
+                        <input type="file" id="file-input" name="file"
+                               accept=".mp3,.wav,.m4a,.ogg,.flac,.wma,.aac,.opus,.webm,.txt,.md,.text,.srt,.vtt">
+                    </div>
+                    <ul id="file-list" aria-label="Selected files" hidden></ul>
+                </div>
+
+                <!-- Text paste panel -->
+                <div role="tabpanel" id="panel-text" aria-labelledby="tab-text" hidden>
+                    <label for="transcript-input">Paste your transcript or text</label>
+                    <textarea id="transcript-input" name="transcript_text"
+                              rows="8" maxlength="100000"
+                              aria-describedby="char-count"></textarea>
+                    <output id="char-count">0 / 100,000 characters</output>
+                </div>
+
+                <!-- Options -->
+                <fieldset>
+                    <legend>Conversion Options</legend>
+
+                    <label for="summary-style">Summary style</label>
+                    <select id="summary-style" name="summary_style">
+                        <option value="brief">Brief (~150 words)</option>
+                        <option value="detailed" selected>Detailed (~400 words)</option>
+                        <option value="extended">Extended (~800 words)</option>
+                    </select>
+
+                    <label for="braille-table">Braille table</label>
+                    <select id="braille-table" name="braille_table">
+                        <option value="ueb_grade2" selected>UEB Grade 2 (contracted)</option>
+                        <option value="ueb_grade1">UEB Grade 1 (uncontracted)</option>
+                    </select>
+                </fieldset>
+
+                <output id="form-errors" role="alert" hidden></output>
+
+                <button type="submit" id="submit-btn" class="btn-primary">
+                    <span class="btn-text">Convert to Braille</span>
+                    <span class="btn-loading" hidden>Processing...</span>
+                </button>
+            </form>
+        </section>
+
+        <!-- Results Section -->
+        <section id="results-section" class="results-section" aria-labelledby="results-heading" hidden>
+            <h2 id="results-heading">Results</h2>
+            <div id="jobs-container" aria-live="polite"></div>
+        </section>
+    </main>
+
+    <footer>
+        <p>Audio to Braille is open-source software under the
+            <a href="https://github.com/mikepaciello/audio-to-braille">MIT License</a>.
+        </p>
+    </footer>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>

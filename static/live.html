@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Session — Audio to Braille</title>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+
+    <header>
+        <h1>Audio to Braille</h1>
+        <p>Real-time braille summaries from live talks.</p>
+        <nav aria-label="Main navigation">
+            <ul>
+                <li><a href="/">Batch Convert</a></li>
+                <li><a href="/live" aria-current="page">Live Session</a></li>
+                <li><a href="/help">Help</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main id="main-content">
+        <!-- Session Setup -->
+        <section id="setup-section" aria-labelledby="setup-heading">
+            <h2 id="setup-heading">Start a Live Session</h2>
+
+            <form id="live-setup-form" novalidate>
+                <fieldset>
+                    <legend>Meeting Source</legend>
+
+                    <label for="source-select">Platform</label>
+                    <select id="source-select" name="source">
+                        <option value="zoom">Zoom (automatic via meeting bot)</option>
+                        <option value="jwconf">JW Conf (companion device audio capture)</option>
+                    </select>
+
+                    <div id="zoom-fields">
+                        <label for="meeting-url">Zoom meeting link
+                            <span id="meeting-url-help" class="help-text">
+                                Paste the full Zoom meeting URL. A bot will join automatically
+                                to capture the transcript.
+                            </span>
+                        </label>
+                        <input type="url" id="meeting-url" name="meeting_url"
+                               placeholder="https://zoom.us/j/123456789"
+                               aria-describedby="meeting-url-help">
+                    </div>
+
+                    <div id="jwconf-fields" hidden>
+                        <p id="jwconf-instructions" class="help-text">
+                            JW Conf mode uses a companion device (Mac or PC) to capture
+                            meeting audio through a web browser. After starting the session,
+                            open the companion capture page on that device. You can continue
+                            using JW Conf on your iPhone or iPad as usual while braille
+                            summaries appear here.
+                        </p>
+                    </div>
+                </fieldset>
+
+                <fieldset>
+                    <legend>Braille Preferences</legend>
+
+                    <label for="live-braille-table">Braille table</label>
+                    <select id="live-braille-table" name="braille_table">
+                        <option value="ueb_grade2" selected>UEB Grade 2 (contracted)</option>
+                        <option value="ueb_grade1">UEB Grade 1 (uncontracted)</option>
+                    </select>
+
+                    <label for="live-summary-model">Summary quality</label>
+                    <select id="live-summary-model" name="summary_model">
+                        <option value="claude-haiku-4-5-20251001" selected>Fast (Haiku — 1-2 seconds per segment)</option>
+                        <option value="claude-sonnet-4-20250514">Higher quality (Sonnet — 3-5 seconds per segment)</option>
+                    </select>
+
+                    <label>
+                        <input type="checkbox" id="final-pass-checkbox" checked>
+                        Generate polished summary after talk ends
+                    </label>
+                </fieldset>
+
+                <button type="submit" id="start-btn" class="btn-primary">
+                    Start Live Session
+                </button>
+            </form>
+        </section>
+
+        <!-- Active Session -->
+        <section id="session-section" aria-labelledby="session-heading" hidden>
+            <h2 id="session-heading">Live Session Active</h2>
+
+            <!-- Status messages (announced immediately) -->
+            <div id="status-area" role="alert" aria-atomic="false">
+            </div>
+
+            <!-- Companion device URL (JW Conf mode) -->
+            <div id="companion-info" hidden>
+                <h3>Companion Device Setup</h3>
+                <p>On the Mac or PC that will capture audio, open this URL in a browser:</p>
+                <p><code id="companion-url"></code></p>
+                <p>Then join JW Conf on that same device via
+                    <a href="https://meet.jwconf.com" target="_blank" rel="noopener">meet.jwconf.com</a>
+                    or the JW Conf app.</p>
+            </div>
+
+            <!-- Braille output (announced as segments arrive) -->
+            <h3 id="braille-output-heading">Braille Summary</h3>
+            <output id="braille-output"
+                    aria-labelledby="braille-output-heading"
+                    aria-live="polite"
+                    aria-relevant="additions">
+                <p class="waiting-message">Waiting for the first segment...</p>
+            </output>
+
+            <!-- Session controls -->
+            <div class="session-controls">
+                <button type="button" id="end-session-btn" class="btn-primary btn-danger">
+                    End Session
+                </button>
+                <a id="skip-to-latest" href="#braille-output" class="skip-link-inline" hidden>
+                    Jump to latest segment
+                </a>
+            </div>
+        </section>
+
+        <!-- Session Complete -->
+        <section id="complete-section" aria-labelledby="complete-heading" hidden>
+            <h2 id="complete-heading">Session Complete</h2>
+            <div id="final-summary-area" aria-live="polite"></div>
+            <div id="download-links" aria-label="Download files"></div>
+            <p><a href="/live">Start a new session</a></p>
+        </section>
+    </main>
+
+    <footer>
+        <p>Audio to Braille is open-source software under the
+            <a href="https://github.com/mikepaciello/audio-to-braille">MIT License</a>.
+        </p>
+    </footer>
+
+    <script src="/static/live.js"></script>
+</body>
+</html>
