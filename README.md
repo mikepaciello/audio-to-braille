@@ -10,7 +10,7 @@ The tool supports two modes:
 
 **Batch conversion** takes an audio recording or text transcript, generates a braille-optimized summary using Claude, and produces .BRL files (for refreshable displays) and .BRF files (for embossers, formatted at 40 cells per line, 25 lines per page).
 
-**Live sessions** deliver real-time braille summaries during live talks. For Zoom meetings, a meeting bot joins automatically to capture the transcript. For JW Conf meetings, a companion device captures the audio through a web browser. In both cases, braille summaries arrive every 2-3 minutes and are announced by the user's screen reader.
+**Live sessions** deliver real-time braille summaries during live Zoom talks. A meeting bot joins automatically and reads the meeting's closed captions. Braille summaries arrive every 2-3 minutes and are announced by the user's screen reader. (JW Conf support is planned; it needs a companion capture page that is not built yet.)
 
 ## How It Works
 
@@ -111,24 +111,25 @@ python cli.py text --paste --style extended
 
 ### Zoom (Automatic)
 
-1. Set `RECALL_API_KEY` in your environment.
-2. Start the web app: `python app.py`
-3. If running locally, start ngrok: `ngrok http 8000` and set `BASE_URL` to the ngrok URL.
-4. Open http://localhost:8000/live
-5. Select "Zoom", paste the meeting link, and click Start.
-6. A bot named "Braille Transcriber" joins the meeting automatically.
-7. Braille summaries appear every 2-3 minutes.
+Live Zoom sessions use [Recall.ai](https://www.recall.ai/) meeting bots.
 
-### JW Conf (Companion Device)
+1. In the Recall.ai dashboard for your region, create an API key and a workspace verification secret.
+2. Put the settings in a `.env` file next to `app.py` (see `.env.example`):
+   - `RECALL_API_KEY` and `RECALL_REGION` (for example `us-west-2`)
+   - `RECALL_WORKSPACE_VERIFICATION_SECRET` (starts with `whsec_`)
+   - `BASE_URL`, your public **https** address
+3. If running locally, start ngrok (`ngrok http 8000`) and use its https address as `BASE_URL`.
+4. Ask the meeting host to allow closed captions (Zoom: Host caption control, "Allow Closed Captioning", and automated captions turned on).
+5. Start the web app: `python app.py`, then open http://localhost:8000/live
+6. Paste the Zoom meeting link and choose Start Live Session.
+7. A bot named "Braille Transcriber" joins the meeting. Braille summaries appear every 2-3 minutes.
+8. Choose End Session when the talk ends. The bot leaves the meeting.
 
-JW Conf meetings require a companion device because iPhone and iPad do not allow one app to capture audio from another.
+Each session gets its own private webhook address, and every webhook request is checked against the Recall.ai signature when the verification secret is set. Transcript text for one session can never be delivered to another.
 
-1. Start the web app on a Mac or PC: `python app.py`
-2. On the Mac/PC, open the JW Conf meeting via meet.jwconf.com or the JW Conf app.
-3. On the iPhone/iPad, open the live session page and select "JW Conf".
-4. Start the session. Follow the companion device setup instructions.
-5. The user hears the meeting on their iPhone/iPad as usual.
-6. Braille summaries appear on the live session page and are announced by VoiceOver to the connected Focus 40 Blue (or other refreshable braille display).
+### JW Conf
+
+Not available yet. JW Conf on iPhone and iPad needs a companion Mac or PC to capture the meeting audio, and that capture page is still to be built. The option is hidden until then.
 
 ## Accessibility
 

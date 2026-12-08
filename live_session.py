@@ -12,10 +12,17 @@ Manages the lifecycle of a live braille session:
 Supports two input modes:
   - Zoom: transcript arrives via Recall.ai webhook
   - JW Conf: transcript arrives via companion device audio capture
+    (hidden until a companion capture page exists)
+
+Incoming transcript text is queued and processed in order by one worker
+task, so webhook requests are acknowledged at once even while a segment
+is being summarized.
 """
 
 import asyncio
 import json
+import logging
+import secrets
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -34,6 +41,11 @@ from pipeline import (
 
 JOBS_DIR = Path(__file__).parent / "jobs"
 
+logger = logging.getLogger("audio_to_braille.live")
+
+# How long End Session waits for queued transcript text to be processed.
+INGEST_DRAIN_TIMEOUT_SECONDS = 60
+
 
 class LiveSession:
     """
@@ -46,16 +58,18 @@ class LiveSession:
         source: str,
         meeting_url: str = "",
         braille_table: str = "ueb_grade2",
-        summary_model: str = "claude-haiku-4-5-20251001",
     ):
         self.id = session_id
         self.source = source  # "zoom" or "jwconf"
         self.meeting_url = meeting_url
         self.braille_table = braille_table
-        self.summary_model = summary_model
         self.bot_id: Optional[str] = None
+        # Secret included in this session's webhook address, so requests
+        # for one session can never be routed to another.
+        self.webhook_token = secrets.token_urlsafe(24)
         self.created_at = datetime.now().isoformat()
         self.active = True
+        self._end_result: Optional[dict] = None
 
         # Output directory
         self.output_dir = JOBS_DIR / f"live_{session_id}"
@@ -79,12 +93,34 @@ class LiveSession:
             on_segment_ready=self._on_segment_ready,
         )
 
-        # Pause detection timer task
+        # Background tasks: pause detection and ordered text ingestion
         self._pause_timer_task: Optional[asyncio.Task] = None
+        self._ingest_queue: asyncio.Queue = asyncio.Queue()
+        self._ingest_task: Optional[asyncio.Task] = None
 
-    def start_pause_timer(self):
-        """Start the background pause detection timer."""
+    def start(self):
+        """Start the background pause timer and the ingestion worker."""
         self._pause_timer_task = asyncio.create_task(self._pause_timer_loop())
+        self._ingest_task = asyncio.create_task(self._ingest_loop())
+
+    # Kept for compatibility with earlier callers.
+    start_pause_timer = start
+
+    def enqueue_text(self, text: str, speaker: Optional[str] = None, timestamp: float = 0.0):
+        """Queue transcript text for ordered processing. Never blocks."""
+        if self.active and text and text.strip():
+            self._ingest_queue.put_nowait((text, speaker, timestamp))
+
+    async def _ingest_loop(self):
+        """Feed queued text to the accumulator, one item at a time, in order."""
+        while True:
+            text, speaker, timestamp = await self._ingest_queue.get()
+            try:
+                await self.accumulator.add_text(text, speaker, timestamp)
+            except Exception:
+                logger.exception("Session %s: could not add transcript text", self.id)
+            finally:
+                self._ingest_queue.task_done()
 
     async def _pause_timer_loop(self):
         """Check for speech pauses every 2 seconds."""
@@ -93,27 +129,23 @@ class LiveSession:
             try:
                 await self.accumulator.check_pause()
             except Exception:
-                pass
+                logger.exception("Session %s: pause check failed", self.id)
 
     def add_listener(self, queue: asyncio.Queue):
         self._listeners.append(queue)
         # Send any existing status messages
-        for msg in self._status_messages:
-            queue.put_nowait({
-                "event": "status",
-                "data": {"message": msg},
-            })
+        for entry in self._status_messages:
+            queue.put_nowait({"event": "status", "data": entry})
 
     def remove_listener(self, queue: asyncio.Queue):
         if queue in self._listeners:
             self._listeners.remove(queue)
 
-    def add_status_message(self, message: str):
-        self._status_messages.append(message)
-        self._broadcast({
-            "event": "status",
-            "data": {"message": message, "timestamp": datetime.now().isoformat()},
-        })
+    def add_status_message(self, message: str, level: str = "info"):
+        """Send a status message. level is "info" or "error"."""
+        entry = {"message": message, "level": level, "timestamp": datetime.now().isoformat()}
+        self._status_messages.append(entry)
+        self._broadcast({"event": "status", "data": entry})
 
     def _broadcast(self, event: dict):
         for queue in self._listeners:
@@ -139,7 +171,6 @@ class LiveSession:
                 segment_text=segment_text,
                 segment_number=segment_number,
                 rolling_context=rolling_context,
-                model=self.summary_model,
             )
 
             # Translate to braille
@@ -181,8 +212,13 @@ class LiveSession:
                 "data": segment_data,
             })
 
-        except Exception as e:
-            self.add_status_message(f"Error processing segment {segment_number}: {e}")
+        except Exception:
+            logger.exception("Session %s: segment %s failed", self.id, segment_number)
+            self.add_status_message(
+                f"Segment {segment_number} could not be summarized. "
+                "The session continues, and the full transcript is still being recorded.",
+                level="error",
+            )
 
     async def end(
         self,
@@ -191,12 +227,23 @@ class LiveSession:
     ) -> dict:
         """
         End the session. Optionally run a final-pass summary.
+        Calling end() again returns the first result.
         """
+        if self._end_result is not None:
+            return self._end_result
         self.active = False
 
         # Cancel pause timer
         if self._pause_timer_task:
             self._pause_timer_task.cancel()
+
+        # Let queued transcript text finish, then stop the worker.
+        try:
+            await asyncio.wait_for(self._ingest_queue.join(), INGEST_DRAIN_TIMEOUT_SECONDS)
+        except asyncio.TimeoutError:
+            logger.warning("Session %s: ingest queue did not drain in time", self.id)
+        if self._ingest_task:
+            self._ingest_task.cancel()
 
         # Flush any remaining buffer
         await self.accumulator.flush()
@@ -236,11 +283,11 @@ class LiveSession:
                 )
 
                 # Save full transcript
-                with open(self.output_dir / "full_transcript.txt", "w") as f:
+                with open(self.output_dir / "full_transcript.txt", "w", encoding="utf-8") as f:
                     f.write(full_transcript)
 
                 # Save summary text
-                with open(self.output_dir / "final_summary.txt", "w") as f:
+                with open(self.output_dir / "final_summary.txt", "w", encoding="utf-8") as f:
                     f.write(final_summary)
 
                 result["files"] = {
@@ -261,12 +308,20 @@ class LiveSession:
                     },
                 })
 
-            except Exception as e:
-                self.add_status_message(f"Final pass error: {e}")
+            except Exception:
+                logger.exception("Session %s: final summary failed", self.id)
+                message = "The final summary could not be created."
+                if self.brf_path.exists():
+                    message += " The live braille file is still available to download."
+                self.add_status_message(message, level="error")
+
+        if not result["files"] and self.brf_path.exists():
+            result["files"] = {"live_brf": "live_session.brf"}
 
         self.add_status_message("Session ended.")
         self._broadcast({"event": "session_ended", "data": {}})
 
+        self._end_result = result
         return result
 
 
@@ -283,15 +338,13 @@ class LiveSessionManager:
         source: str,
         meeting_url: str = "",
         braille_table: str = "ueb_grade2",
-        summary_model: str = "claude-haiku-4-5-20251001",
     ) -> LiveSession:
-        session_id = str(uuid.uuid4())[:12]
+        session_id = uuid.uuid4().hex
         session = LiveSession(
             session_id=session_id,
             source=source,
             meeting_url=meeting_url,
             braille_table=braille_table,
-            summary_model=summary_model,
         )
         self._sessions[session_id] = session
         return session
@@ -299,13 +352,21 @@ class LiveSessionManager:
     def get_session(self, session_id: str) -> Optional[LiveSession]:
         return self._sessions.get(session_id)
 
+    def discard(self, session_id: str):
+        """Forget a session that never started (for example, the bot failed to join)."""
+        session = self._sessions.pop(session_id, None)
+        if session:
+            session.active = False
+
     def find_session_by_bot(self, bot_id: str) -> Optional[LiveSession]:
-        """Find a session by its Recall.ai bot ID."""
+        """
+        Find the active session that owns a Recall.ai bot.
+        There is no fallback: unmatched transcripts are dropped, so one
+        person's talk can never appear in another person's session.
+        """
+        if not bot_id:
+            return None
         for session in self._sessions.values():
             if session.bot_id == bot_id and session.active:
-                return session
-        # Fallback: return the first active session (for single-session setups)
-        for session in self._sessions.values():
-            if session.active:
                 return session
         return None

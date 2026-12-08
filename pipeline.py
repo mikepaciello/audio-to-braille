@@ -11,13 +11,34 @@ All public functions are pure or clearly side-effecting,
 making them easy to call from the CLI, web app, or live session.
 """
 
+import functools
 import json
+import logging
 import os
 import re
 import textwrap
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
+
+logger = logging.getLogger("audio_to_braille.pipeline")
+
+# Load settings from a .env file next to this script (web app, CLI and demo
+# alike), if python-dotenv is installed. Existing environment variables win.
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parent / ".env")
+except ImportError:  # pragma: no cover - optional dependency
+    pass
+
+# ── Claude settings (server-side only; never chosen by the browser) ──
+
+CLAUDE_MODEL = os.getenv("BRAILLE_CLAUDE_MODEL", "claude-haiku-5-5")
+# Effort controls how much the model thinks before answering.
+# "low" keeps live segments fast; set BRAILLE_CLAUDE_EFFORT="" to omit it.
+CLAUDE_EFFORT = os.getenv("BRAILLE_CLAUDE_EFFORT", "low")
+CLAUDE_TIMEOUT_SECONDS = float(os.getenv("BRAILLE_CLAUDE_TIMEOUT_SECONDS", "60"))
 
 # ── Braille constants ──
 
@@ -114,49 +135,91 @@ def transcribe_audio(
 
 # ── Stage 2: Summarization ──
 
+class SummaryError(RuntimeError):
+    """Raised when Claude returns no usable summary text."""
+
+
+@functools.lru_cache(maxsize=1)
+def _claude_client():
+    """One shared client, so connections are reused between calls."""
+    import anthropic
+
+    return anthropic.Anthropic(timeout=CLAUDE_TIMEOUT_SECONDS, max_retries=2)
+
+
+def _response_text(response) -> str:
+    """
+    Join the text blocks of a Messages API response.
+
+    Newer models can start a response with one or more "thinking"
+    blocks, so blocks are selected by type, never by position.
+    """
+    parts = [
+        block.text
+        for block in getattr(response, "content", [])
+        if getattr(block, "type", None) == "text" and getattr(block, "text", None)
+    ]
+    text = "".join(parts).strip()
+    if not text:
+        reason = getattr(response, "stop_reason", "unknown")
+        raise SummaryError(f"Claude returned no summary text (stop reason: {reason}).")
+    return text
+
+
+def _create_message(system: str, user_message: str, max_tokens: int, model: Optional[str] = None):
+    """Call Claude with the server's model and effort settings."""
+    import anthropic
+
+    client = _claude_client()
+    kwargs = dict(
+        model=model or CLAUDE_MODEL,
+        max_tokens=max_tokens,
+        system=system,
+        messages=[{"role": "user", "content": user_message}],
+    )
+    if CLAUDE_EFFORT:
+        try:
+            return client.messages.create(
+                **kwargs, extra_body={"output_config": {"effort": CLAUDE_EFFORT}}
+            )
+        except anthropic.BadRequestError as exc:
+            # If this model does not accept the effort setting, retry once without it.
+            logger.warning("Effort setting rejected (%s); retrying without it.", exc)
+    return client.messages.create(**kwargs)
+
+
 def summarize_with_claude(
     transcript: str,
     style: str = "detailed",
-    model: str = "claude-haiku-4-5-20251001",
+    model: Optional[str] = None,
 ) -> str:
     """
     Summarize a transcript using Claude, optimized for braille reading.
     """
-    import anthropic
-
-    client = anthropic.Anthropic()
+    transcript = (transcript or "").strip()
+    if not transcript:
+        raise SummaryError("The transcript is empty, so there is nothing to summarize.")
 
     style_instruction = SUMMARY_STYLES.get(style, SUMMARY_STYLES["detailed"])
-
-    response = client.messages.create(
+    response = _create_message(
+        SUMMARY_SYSTEM_PROMPT,
+        f"{style_instruction}\n\nTranscript:\n\n{transcript}",
+        max_tokens=4096,
         model=model,
-        max_tokens=2048,
-        system=SUMMARY_SYSTEM_PROMPT,
-        messages=[
-            {
-                "role": "user",
-                "content": f"{style_instruction}\n\nTranscript:\n\n{transcript}",
-            }
-        ],
     )
-
-    return response.content[0].text.strip()
+    return _response_text(response)
 
 
 def summarize_live_segment(
     segment_text: str,
     segment_number: int,
     rolling_context: str = "",
-    model: str = "claude-haiku-4-5-20251001",
+    model: Optional[str] = None,
 ) -> str:
     """
     Summarize a single live segment with rolling context.
     Used by the live session pipeline.
     """
-    import anthropic
-
-    client = anthropic.Anthropic()
-
     user_message = f"""\
 Context from previous segments of this talk:
 {rolling_context if rolling_context else "(This is the first segment.)"}
@@ -166,19 +229,28 @@ Segment {segment_number} transcript:
 
 Summarize this segment for braille reading."""
 
-    response = client.messages.create(
-        model=model,
-        max_tokens=512,
-        system=LIVE_SEGMENT_PROMPT,
-        messages=[
-            {"role": "user", "content": user_message}
-        ],
+    response = _create_message(
+        LIVE_SEGMENT_PROMPT, user_message, max_tokens=1024, model=model
     )
-
-    return response.content[0].text.strip()
+    return _response_text(response)
 
 
 # ── Stage 3: Braille translation ──
+
+def _split_paragraphs(text: str) -> list[list[str]]:
+    """
+    Split text into paragraphs (separated by blank lines), each a list of
+    non-empty lines. Single line breaks inside a paragraph, such as a
+    numbered list, are kept as separate lines.
+    """
+    paragraphs = []
+    for block in re.split(r"\n\s*\n", (text or "").replace("\r\n", "\n").strip()):
+        lines = [" ".join(line.split()) for line in block.split("\n")]
+        lines = [line for line in lines if line]
+        if lines:
+            paragraphs.append(lines)
+    return paragraphs
+
 
 def text_to_braille(
     text: str,
@@ -187,24 +259,51 @@ def text_to_braille(
     """
     Translate plain text to braille using liblouis.
 
-    Returns dict with keys: braille_unicode, braille_ascii, table_used.
+    Each line is translated on its own, so paragraph breaks survive.
+    Returns dict with keys:
+      braille_unicode: Unicode braille (U+2800 block), paragraphs separated
+                       by a blank line
+      braille_ascii:   the same cells in North American Braille ASCII
+      table_used:      the liblouis table file
     """
     import louis
 
     table_file = BRAILLE_TABLES.get(table, BRAILLE_TABLES["ueb_grade2"])
+    # dotsIO + ucBrl makes liblouis return Unicode braille dot patterns,
+    # independent of any display table.
+    mode = louis.dotsIO | louis.ucBrl
 
-    braille_unicode = louis.translateString([table_file], text)
-
-    ascii_map = _build_unicode_to_ascii_map()
-    braille_ascii = "".join(
-        ascii_map.get(ch, ch) for ch in braille_unicode
-    )
+    unicode_paragraphs = []
+    for lines in _split_paragraphs(text):
+        unicode_paragraphs.append(
+            "\n".join(louis.translateString([table_file], line, mode=mode) for line in lines)
+        )
+    braille_unicode = "\n\n".join(unicode_paragraphs)
 
     return {
         "braille_unicode": braille_unicode,
-        "braille_ascii": braille_ascii,
+        "braille_ascii": unicode_braille_to_ascii(braille_unicode),
         "table_used": table_file,
     }
+
+
+def unicode_braille_to_ascii(braille_unicode: str) -> str:
+    """
+    Convert Unicode braille to North American Braille ASCII.
+
+    Dots 7 and 8 are not used by UEB and have no ASCII equivalent, so they
+    are dropped. Characters outside the braille block (line breaks) pass
+    through unchanged.
+    """
+    ascii_map = _build_unicode_to_ascii_map()
+    out = []
+    for ch in braille_unicode:
+        code = ord(ch)
+        if 0x2800 <= code <= 0x28FF:
+            out.append(ascii_map[chr(0x2800 + ((code - 0x2800) & 0x3F))])
+        else:
+            out.append(ch)
+    return "".join(out)
 
 
 def _build_unicode_to_ascii_map() -> dict:
@@ -236,35 +335,40 @@ def _build_unicode_to_ascii_map() -> dict:
 def format_brf(braille_ascii: str) -> str:
     """
     Format ASCII braille into BRF (Braille Ready Format):
-    40 cells per line, 25 lines per page, form-feed page breaks.
+    40 cells per line, 25 lines per page, form-feed page breaks,
+    one blank line between paragraphs.
     """
-    lines = []
-    for paragraph in braille_ascii.split("\n"):
-        paragraph = paragraph.strip()
-        if not paragraph:
-            lines.append("")
+    lines: list[str] = []
+    for paragraph in re.split(r"\n\s*\n", braille_ascii.strip()):
+        para_lines = [line.strip() for line in paragraph.split("\n") if line.strip()]
+        if not para_lines:
             continue
-        wrapped = textwrap.wrap(
-            paragraph,
-            width=BRF_LINE_LENGTH,
-            break_long_words=True,
-            break_on_hyphens=False,
-        )
-        lines.extend(wrapped)
-        lines.append("")  # blank line between paragraphs
+        if lines:
+            lines.append("")  # blank line between paragraphs
+        for line in para_lines:
+            lines.extend(
+                textwrap.wrap(
+                    line,
+                    width=BRF_LINE_LENGTH,
+                    break_long_words=True,
+                    break_on_hyphens=False,
+                )
+            )
 
-    # Paginate
-    pages = []
-    current_page = []
+    # Paginate; a page never starts with a blank line.
+    pages: list[list[str]] = []
+    current: list[str] = []
     for line in lines:
-        current_page.append(line)
-        if len(current_page) >= BRF_PAGE_LENGTH:
-            pages.append("\n".join(current_page))
-            current_page = []
-    if current_page:
-        pages.append("\n".join(current_page))
+        if not current and line == "":
+            continue
+        current.append(line)
+        if len(current) >= BRF_PAGE_LENGTH:
+            pages.append(current)
+            current = []
+    if current:
+        pages.append(current)
 
-    return "\f".join(pages)
+    return "\f".join("\n".join(page) for page in pages)
 
 
 def export_brl(braille_unicode: str, output_path: str):

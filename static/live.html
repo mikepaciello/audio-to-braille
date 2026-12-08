@@ -28,35 +28,18 @@
 
             <form id="live-setup-form" novalidate>
                 <fieldset>
-                    <legend>Meeting Source</legend>
+                    <legend>Zoom meeting</legend>
 
-                    <label for="source-select">Platform</label>
-                    <select id="source-select" name="source">
-                        <option value="zoom">Zoom (automatic via meeting bot)</option>
-                        <option value="jwconf">JW Conf (companion device audio capture)</option>
-                    </select>
-
-                    <div id="zoom-fields">
-                        <label for="meeting-url">Zoom meeting link
-                            <span id="meeting-url-help" class="help-text">
-                                Paste the full Zoom meeting URL. A bot will join automatically
-                                to capture the transcript.
-                            </span>
-                        </label>
-                        <input type="url" id="meeting-url" name="meeting_url"
-                               placeholder="https://zoom.us/j/123456789"
-                               aria-describedby="meeting-url-help">
-                    </div>
-
-                    <div id="jwconf-fields" hidden>
-                        <p id="jwconf-instructions" class="help-text">
-                            JW Conf mode uses a companion device (Mac or PC) to capture
-                            meeting audio through a web browser. After starting the session,
-                            open the companion capture page on that device. You can continue
-                            using JW Conf on your iPhone or iPad as usual while braille
-                            summaries appear here.
-                        </p>
-                    </div>
+                    <label for="meeting-url">Zoom meeting link</label>
+                    <p id="meeting-url-help" class="help-text">
+                        Paste the full Zoom meeting link. A bot named
+                        &ldquo;Braille Transcriber&rdquo; will join the meeting to
+                        capture the transcript. The host must allow closed captions.
+                    </p>
+                    <input type="url" id="meeting-url" name="meeting_url"
+                           placeholder="https://zoom.us/j/123456789"
+                           autocomplete="url"
+                           aria-describedby="meeting-url-help">
                 </fieldset>
 
                 <fieldset>
@@ -66,12 +49,6 @@
                     <select id="live-braille-table" name="braille_table">
                         <option value="ueb_grade2" selected>UEB Grade 2 (contracted)</option>
                         <option value="ueb_grade1">UEB Grade 1 (uncontracted)</option>
-                    </select>
-
-                    <label for="live-summary-model">Summary quality</label>
-                    <select id="live-summary-model" name="summary_model">
-                        <option value="claude-haiku-4-5-20251001" selected>Fast (Haiku — 1-2 seconds per segment)</option>
-                        <option value="claude-sonnet-4-20250514">Higher quality (Sonnet — 3-5 seconds per segment)</option>
                     </select>
 
                     <label>
@@ -92,16 +69,6 @@
 
             <!-- Status messages (announced immediately) -->
             <div id="status-area" role="alert" aria-atomic="false">
-            </div>
-
-            <!-- Companion device URL (JW Conf mode) -->
-            <div id="companion-info" hidden>
-                <h3>Companion Device Setup</h3>
-                <p>On the Mac or PC that will capture audio, open this URL in a browser:</p>
-                <p><code id="companion-url"></code></p>
-                <p>Then join JW Conf on that same device via
-                    <a href="https://meet.jwconf.com" target="_blank" rel="noopener">meet.jwconf.com</a>
-                    or the JW Conf app.</p>
             </div>
 
             <!-- Braille output (announced as segments arrive) -->

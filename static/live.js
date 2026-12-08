@@ -2,7 +2,7 @@
  * Audio-to-Braille — Live Session Client
  * ========================================
  * Manages:
- *   - Session setup and source switching (Zoom / JW Conf)
+ *   - Session setup (Zoom; JW Conf is hidden until its capture page exists)
  *   - SSE connection for braille segment streaming
  *   - Segment rendering in aria-live region
  *   - End-of-session final summary display
@@ -20,11 +20,6 @@
     var sessionSection = document.getElementById('session-section');
     var completeSection = document.getElementById('complete-section');
     var setupForm = document.getElementById('live-setup-form');
-    var sourceSelect = document.getElementById('source-select');
-    var zoomFields = document.getElementById('zoom-fields');
-    var jwconfFields = document.getElementById('jwconf-fields');
-    var companionInfo = document.getElementById('companion-info');
-    var companionUrl = document.getElementById('companion-url');
     var statusArea = document.getElementById('status-area');
     var brailleOutput = document.getElementById('braille-output');
     var endSessionBtn = document.getElementById('end-session-btn');
@@ -32,34 +27,21 @@
     var finalSummaryArea = document.getElementById('final-summary-area');
     var downloadLinks = document.getElementById('download-links');
 
-    // ── Source switching ──
-
-    sourceSelect.addEventListener('change', function () {
-        var isZoom = sourceSelect.value === 'zoom';
-        zoomFields.hidden = !isZoom;
-        jwconfFields.hidden = isZoom;
-    });
-
     // ── Start session ──
 
     setupForm.addEventListener('submit', function (e) {
         e.preventDefault();
 
-        var source = sourceSelect.value;
-        var meetingUrl = '';
-        if (source === 'zoom') {
-            meetingUrl = document.getElementById('meeting-url').value.trim();
-            if (!meetingUrl) {
-                alert('Please enter a Zoom meeting link.');
-                return;
-            }
+        var meetingUrl = document.getElementById('meeting-url').value.trim();
+        if (!meetingUrl) {
+            alert('Please enter a Zoom meeting link.');
+            return;
         }
 
         var body = {
-            source: source,
+            source: 'zoom',
             meeting_url: meetingUrl,
             braille_table: document.getElementById('live-braille-table').value,
-            summary_model: document.getElementById('live-summary-model').value,
         };
 
         fetch('/api/live/start', {
@@ -68,33 +50,27 @@
             body: JSON.stringify(body),
         })
             .then(function (r) {
-                if (!r.ok) throw new Error('Failed to start session');
-                return r.json();
+                return r.json().catch(function () { return {}; }).then(function (data) {
+                    if (!r.ok) {
+                        throw new Error(data.detail || 'The live session could not be started.');
+                    }
+                    return data;
+                });
             })
             .then(function (data) {
                 sessionId = data.session_id;
-                showActiveSession(source);
+                showActiveSession();
                 connectSSE(sessionId);
             })
             .catch(function (err) {
-                alert('Error: ' + err.message);
+                alert(err.message);
             });
     });
 
-    function showActiveSession(source) {
+    function showActiveSession() {
         setupSection.hidden = true;
         sessionSection.hidden = false;
-
-        if (source === 'jwconf') {
-            companionInfo.hidden = false;
-            // The companion capture page URL
-            var base = window.location.origin;
-            companionUrl.textContent = base + '/api/live/' + sessionId + '/audio-text';
-            addStatus('JW Conf mode active. Set up the companion device to begin receiving audio.');
-        } else {
-            companionInfo.hidden = true;
-            addStatus('Zoom bot is joining the meeting. Waiting for transcript data...');
-        }
+        // Status messages arrive from the server over the event stream.
     }
 
     // ── SSE Connection ──
