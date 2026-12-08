@@ -186,17 +186,42 @@
         jobsContainer.prepend(card);
         card.focus();
 
+        followJob(jobId);
+    }
+
+    // Follow a job's progress over Server-Sent Events. If the stream drops,
+    // the browser reconnects on its own; if it cannot reconnect, poll.
+    function followJob(jobId) {
+        var finished = false;
+        var pollTimer = null;
         var es = new EventSource('/api/jobs/' + jobId + '/events');
-        es.onmessage = function (event) {
-            var data = JSON.parse(event.data);
-            if (data.keepalive) return;
+
+        function handle(data) {
+            if (finished || !data || data.keepalive) return;
             updateJobCard(jobId, data);
             if (data.status === 'complete' || data.status === 'error') {
+                finished = true;
                 es.close();
+                if (pollTimer) clearInterval(pollTimer);
             }
+        }
+
+        function poll() {
+            fetch('/api/jobs/' + jobId)
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(handle)
+                .catch(function () { /* try again on the next tick */ });
+        }
+
+        es.onmessage = function (event) {
+            handle(JSON.parse(event.data));
         };
         es.onerror = function () {
-            es.close();
+            // CLOSED means the browser has given up reconnecting.
+            if (!finished && es.readyState === EventSource.CLOSED && !pollTimer) {
+                pollTimer = setInterval(poll, 3000);
+                poll();
+            }
         };
     }
 

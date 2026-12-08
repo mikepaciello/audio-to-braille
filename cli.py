@@ -52,8 +52,9 @@ def main():
                         help="Braille table (default: ueb_grade2)")
         p.add_argument("--output-dir", "-o", default="output",
                         help="Output directory (default: output)")
-        p.add_argument("--claude-model", default="claude-haiku-4-5-20251001",
-                        help="Claude model for summarization")
+        p.add_argument("--claude-model", default=None,
+                        help="Claude model for summarization (default: BRAILLE_CLAUDE_MODEL "
+                             "setting, or claude-haiku-5-5)")
 
     args = parser.parse_args()
 

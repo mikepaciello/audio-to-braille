@@ -4,16 +4,32 @@ Audio-to-Braille — Web Application
 ====================================
 FastAPI backend with:
   - Batch processing: upload audio/text, get braille files
-  - Live sessions: Zoom (Recall.ai webhook) and JW Conf (browser audio capture)
+  - Live sessions: Zoom (Recall.ai webhook); JW Conf is hidden until its
+    companion capture page exists
   - SSE streaming for real-time progress and braille output
   - Accessible static file serving
 """
 
 import asyncio
+import base64
+import hashlib
+import hmac
 import json
+import logging
 import os
 import shutil
+import time
 import uuid
+from urllib.parse import urlparse
+
+# Load settings from a .env file next to this script, if python-dotenv is
+# installed. Variables already set in the environment take precedence.
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+except ImportError:  # pragma: no cover - optional dependency
+    pass
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
@@ -30,6 +46,7 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 
 from pipeline import (
+    SummaryError,
     transcribe_audio,
     summarize_with_claude,
     summarize_live_segment,
@@ -62,9 +79,50 @@ ALLOWED_AUDIO_EXTENSIONS = {
 }
 ALLOWED_TEXT_EXTENSIONS = {".txt", ".md", ".text", ".srt", ".vtt"}
 
-BASE_URL = os.getenv("BASE_URL", "http://localhost:8000")
+BASE_URL = os.getenv("BASE_URL", "http://localhost:8000").rstrip("/")
 RECALL_API_KEY = os.getenv("RECALL_API_KEY", "")
-LIVE_WEBHOOK_SECRET = os.getenv("LIVE_WEBHOOK_SECRET", "")
+RECALL_REGION = os.getenv("RECALL_REGION", "us-west-2")
+# Workspace verification secret from the Recall.ai dashboard (starts with whsec_).
+RECALL_WORKSPACE_VERIFICATION_SECRET = os.getenv("RECALL_WORKSPACE_VERIFICATION_SECRET", "")
+RECALL_SIGNATURE_TOLERANCE_SECONDS = 300
+RECALL_BOT_NAME = os.getenv("RECALL_BOT_NAME", "Braille Transcriber")
+
+# JW Conf stays hidden until a companion capture page exists.
+JW_CONF_ENABLED = False
+
+SUMMARY_STYLE_CHOICES = {"brief", "detailed", "extended"}
+SSE_KEEPALIVE_SECONDS = 15  # comment line sent this often while a step runs
+LIVE_DEFAULT_TABLE = "ueb_grade2"
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger("audio_to_braille.app")
+
+if RECALL_API_KEY and not RECALL_WORKSPACE_VERIFICATION_SECRET:
+    logger.warning(
+        "RECALL_WORKSPACE_VERIFICATION_SECRET is not set. Webhooks are checked "
+        "against each session's private address only. Add the secret for full verification."
+    )
+
+
+def safe_child(folder: Path, name: str) -> Optional[Path]:
+    """Return folder/name only if it stays inside folder; otherwise None."""
+    root = folder.resolve()
+    candidate = (folder / name).resolve()
+    return candidate if candidate.parent == root else None
+
+
+def friendly_error(exc: Exception) -> str:
+    """A plain-language message for users; details go to the server log."""
+    if isinstance(exc, SummaryError):
+        return str(exc)
+    name = type(exc).__name__
+    if name in {"AuthenticationError", "PermissionDeniedError"} or "api_key" in str(exc).lower():
+        return "Claude could not be reached because the API key is missing or not valid."
+    if name in {"APIConnectionError", "APITimeoutError", "RateLimitError", "InternalServerError", "OverloadedError"}:
+        return "Claude is busy or unreachable right now. Please try again in a few minutes."
+    if isinstance(exc, (ImportError, ModuleNotFoundError)):
+        return "A required component is not installed on the server. See the setup guide."
+    return "Something went wrong while converting this file. Please try again."
 
 
 # ── Job State (Batch Processing) ──
@@ -142,13 +200,13 @@ async def process_job(job_id: str):
             )
             transcript = result["text"]
             # Save transcript
-            async with aiofiles.open(job_dir / "transcript.txt", "w") as f:
+            async with aiofiles.open(job_dir / "transcript.txt", "w", encoding="utf-8") as f:
                 await f.write(transcript)
         else:
             # Text input — read the uploaded file or use direct text
             input_path = UPLOAD_DIR / job["filename"]
             if input_path.exists():
-                async with aiofiles.open(input_path, "r") as f:
+                async with aiofiles.open(input_path, "r", encoding="utf-8", errors="replace") as f:
                     transcript = await f.read()
             else:
                 transcript = options.get("transcript_text", "")
@@ -172,7 +230,7 @@ async def process_job(job_id: str):
         )
 
         # Save summary
-        async with aiofiles.open(job_dir / "summary.txt", "w") as f:
+        async with aiofiles.open(job_dir / "summary.txt", "w", encoding="utf-8") as f:
             await f.write(summary)
 
         await update_job(
@@ -230,12 +288,14 @@ async def process_job(job_id: str):
         )
 
     except Exception as e:
+        logger.exception("Job %s failed", job_id)
+        message = friendly_error(e)
         await update_job(
             job_id,
             status=JobStatus.ERROR,
             progress=0,
-            progress_message=f"Error: {str(e)}",
-            error=str(e),
+            progress_message=message,
+            error=message,
         )
 
 
@@ -288,7 +348,7 @@ async def upload_file(
     elif transcript_text and transcript_text.strip():
         safe_name = f"{uuid.uuid4().hex[:8]}_transcript.txt"
         file_path = UPLOAD_DIR / safe_name
-        async with aiofiles.open(file_path, "w") as f:
+        async with aiofiles.open(file_path, "w", encoding="utf-8") as f:
             await f.write(transcript_text)
 
         options["transcript_text"] = transcript_text
@@ -322,14 +382,21 @@ async def job_events_stream(job_id: str):
         try:
             # Send current state immediately
             yield f"data: {json.dumps(jobs[job_id])}\n\n"
+            if jobs[job_id]["status"] in (JobStatus.COMPLETE, JobStatus.ERROR):
+                return
             while True:
-                data = await asyncio.wait_for(queue.get(), timeout=30)
+                try:
+                    data = await asyncio.wait_for(queue.get(), timeout=SSE_KEEPALIVE_SECONDS)
+                except asyncio.TimeoutError:
+                    # A comment line keeps the connection open during long
+                    # steps (such as transcribing a long recording) and is
+                    # ignored by the browser.
+                    yield ": keepalive\n\n"
+                    continue
                 yield f"data: {data}\n\n"
                 parsed = json.loads(data)
                 if parsed.get("status") in ("complete", "error"):
                     break
-        except asyncio.TimeoutError:
-            yield "data: {\"keepalive\": true}\n\n"
         finally:
             if queue in job_events.get(job_id, []):
                 job_events[job_id].remove(queue)
@@ -348,8 +415,8 @@ async def job_events_stream(job_id: str):
 async def download_file(job_id: str, filename: str):
     if job_id not in jobs:
         raise HTTPException(404, "Job not found")
-    file_path = JOBS_DIR / job_id / filename
-    if not file_path.exists():
+    file_path = safe_child(JOBS_DIR / job_id, filename)
+    if not file_path or not file_path.is_file():
         raise HTTPException(404, "File not found")
     return FileResponse(
         file_path,
@@ -360,89 +427,216 @@ async def download_file(job_id: str, filename: str):
 
 # ── Live Session Endpoints (Zoom via Recall.ai) ──
 
+_http_client = None
+
+
+def recall_client():
+    """Shared HTTP client for Recall.ai, so connections are reused."""
+    global _http_client
+    import httpx
+
+    if _http_client is None:
+        _http_client = httpx.AsyncClient(
+            base_url=f"https://{RECALL_REGION}.recall.ai/api/v1",
+            headers={"Authorization": f"Token {RECALL_API_KEY}"},
+            timeout=15.0,
+        )
+    return _http_client
+
+
+def is_zoom_url(url: str) -> bool:
+    """True for https Zoom meeting links (zoom.us, zoomgov.com and subdomains)."""
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").lower()
+    return parsed.scheme == "https" and any(
+        host == d or host.endswith("." + d) for d in ("zoom.us", "zoomgov.com")
+    )
+
+
+def build_bot_request(meeting_url: str, webhook_url: str) -> dict:
+    """
+    Create Bot request body for Recall.ai: transcript from Zoom's own
+    captions, delivered in real time to this session's webhook address.
+    """
+    return {
+        "meeting_url": meeting_url,
+        "bot_name": RECALL_BOT_NAME,
+        "recording_config": {
+            "transcript": {"provider": {"meeting_captions": {}}},
+            "realtime_endpoints": [
+                {"type": "webhook", "url": webhook_url, "events": ["transcript.data"]}
+            ],
+            # No video is needed, so none is captured.
+            "video_mixed_mp4": None,
+        },
+    }
+
+
+def verify_recall_signature(secret: str, headers, body: bytes, now: float | None = None) -> bool:
+    """
+    Verify a request signed by Recall.ai with the workspace verification secret.
+
+    Signed content is "<webhook-id>.<webhook-timestamp>.<body>", signed with
+    HMAC-SHA256 using the base64-decoded secret (after its "whsec_" prefix).
+    The webhook-signature header holds one or more "v1,<base64>" entries.
+    Legacy svix-* header names are accepted too.
+    """
+    msg_id = headers.get("webhook-id") or headers.get("svix-id")
+    timestamp = headers.get("webhook-timestamp") or headers.get("svix-timestamp")
+    signatures = headers.get("webhook-signature") or headers.get("svix-signature")
+    if not (secret and msg_id and timestamp and signatures):
+        return False
+    try:
+        sent_at = int(timestamp)
+        key = base64.b64decode(secret.removeprefix("whsec_"))
+    except (ValueError, TypeError):
+        return False
+    current = time.time() if now is None else now
+    if abs(current - sent_at) > RECALL_SIGNATURE_TOLERANCE_SECONDS:
+        return False
+    signed = f"{msg_id}.{timestamp}.".encode() + body
+    expected = base64.b64encode(hmac.new(key, signed, hashlib.sha256).digest())
+    for entry in signatures.split():
+        version, _, signature = entry.partition(",")
+        if version == "v1" and hmac.compare_digest(signature.encode(), expected):
+            return True
+    return False
+
+
+def parse_transcript_event(event: dict) -> dict | None:
+    """
+    Pull the text, speaker, timing and bot ID out of a Recall.ai
+    transcript.data event. Returns None for other events or empty text.
+    """
+    if event.get("event") != "transcript.data":
+        return None
+    data = event.get("data") or {}
+    inner = data.get("data") or {}
+    words = inner.get("words") or []
+    text = " ".join((w.get("text") or "").strip() for w in words).strip()
+    text = " ".join(text.split())
+    if not text:
+        return None
+    last = words[-1] if words else {}
+    start = (last.get("start_timestamp") or {}).get("relative")
+    return {
+        "text": text,
+        "speaker": (inner.get("participant") or {}).get("name"),
+        "timestamp": float(start) if isinstance(start, (int, float)) else 0.0,
+        "bot_id": (data.get("bot") or {}).get("id"),
+    }
+
+
 @app.post("/api/live/start")
 async def start_live_session(request: Request):
     """
     Start a live braille session.
-    Body: { "meeting_url": "...", "source": "zoom"|"jwconf",
-            "braille_table": "ueb_grade2", "summary_model": "claude-haiku-4-5-20251001" }
+    Body: { "meeting_url": "...", "source": "zoom", "braille_table": "ueb_grade2" }
+    The Claude model is set on the server, never by the browser.
     """
-    body = await request.json()
-    meeting_url = body.get("meeting_url", "")
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise HTTPException(400, "The request could not be read.")
+    meeting_url = str(body.get("meeting_url") or "").strip()
     source = body.get("source", "zoom")
-    braille_table = body.get("braille_table", "ueb_grade2")
-    summary_model = body.get("summary_model", "claude-haiku-4-5-20251001")
+    braille_table = body.get("braille_table") or LIVE_DEFAULT_TABLE
+    if braille_table not in BRAILLE_TABLES:
+        raise HTTPException(400, "Unknown braille table.")
+
+    if source == "jwconf" and not JW_CONF_ENABLED:
+        raise HTTPException(400, "JW Conf sessions are not available yet.")
+    if source != "zoom":
+        raise HTTPException(400, "Unknown session source.")
+    if not RECALL_API_KEY:
+        raise HTTPException(
+            503,
+            "Live Zoom sessions are not set up on this server. "
+            "Add RECALL_API_KEY to the server settings and restart it.",
+        )
+    if not BASE_URL.startswith("https://"):
+        raise HTTPException(
+            503,
+            "Live Zoom sessions need a public https address. "
+            "Set BASE_URL to your ngrok https address and restart the server.",
+        )
+    if not is_zoom_url(meeting_url):
+        raise HTTPException(
+            400,
+            "Enter a Zoom meeting link that starts with https:// and points to zoom.us.",
+        )
 
     session = session_manager.create_session(
         source=source,
         meeting_url=meeting_url,
         braille_table=braille_table,
-        summary_model=summary_model,
+    )
+    webhook_url = (
+        f"{BASE_URL}/api/live/webhook?session={session.id}&token={session.webhook_token}"
     )
 
-    if source == "zoom" and RECALL_API_KEY:
-        # Deploy Recall.ai bot
-        try:
-            import httpx
-            async with httpx.AsyncClient() as client:
-                resp = await client.post(
-                    "https://us-west-2.recall.ai/api/v1/bot",
-                    headers={"Authorization": f"Token {RECALL_API_KEY}"},
-                    json={
-                        "meeting_url": meeting_url,
-                        "bot_name": "Braille Transcriber",
-                        "transcription_options": {
-                            "provider": "meeting_captions",
-                        },
-                        "real_time_transcription": {
-                            "destination_url": f"{BASE_URL}/api/live/webhook",
-                        },
-                    },
-                )
-                resp.raise_for_status()
-                bot_data = resp.json()
-                session.bot_id = bot_data.get("id")
-        except Exception as e:
-            session.add_status_message(f"Warning: Could not deploy bot: {e}")
-
-    elif source == "jwconf":
-        session.add_status_message(
-            "JW Conf mode: Waiting for audio stream from companion device."
+    try:
+        resp = await recall_client().post("/bot/", json=build_bot_request(meeting_url, webhook_url))
+        resp.raise_for_status()
+        session.bot_id = resp.json().get("id")
+    except Exception:
+        logger.exception("Session %s: Recall.ai bot could not be created", session.id)
+        session_manager.discard(session.id)
+        raise HTTPException(
+            502,
+            "The transcription bot could not join the meeting. "
+            "Check the meeting link and the Recall.ai settings, then try again.",
         )
+    if not session.bot_id:
+        session_manager.discard(session.id)
+        raise HTTPException(502, "The transcription bot could not join the meeting.")
 
-    # Start the pause detection timer
-    session.start_pause_timer()
-
+    session.add_status_message(
+        f"The \"{RECALL_BOT_NAME}\" bot is joining the meeting. "
+        "Braille summaries will appear here every 2 to 3 minutes once the speaker begins."
+    )
+    session.start()
     return {"session_id": session.id}
 
 
 @app.post("/api/live/webhook")
 async def live_webhook(request: Request):
     """
-    Receive real-time transcript events from Recall.ai bot.
+    Receive real-time transcript events from a Recall.ai bot.
+    Each session has its own private webhook address (session + token).
+    When the workspace verification secret is set, every request must
+    also carry a valid Recall.ai signature. Text is queued and the
+    request is acknowledged at once.
     """
-    event = await request.json()
-    event_type = event.get("event", event.get("type", ""))
+    session = session_manager.get_session(request.query_params.get("session", ""))
+    token = request.query_params.get("token", "")
+    if not session or not hmac.compare_digest(token.encode(), session.webhook_token.encode()):
+        raise HTTPException(404, "Not found")
 
-    if event_type == "transcript.data":
-        # Extract transcript text from the webhook payload
-        transcript_data = event.get("data", {}).get("transcript", event.get("data", {}))
-        words = transcript_data.get("words", [])
-        if words:
-            text = " ".join(w.get("text", "") for w in words)
-            speaker = transcript_data.get("speaker", None)
-            timestamp = words[-1].get("start_time", 0.0) if words else 0.0
+    body = await request.body()
+    if RECALL_WORKSPACE_VERIFICATION_SECRET and not verify_recall_signature(
+        RECALL_WORKSPACE_VERIFICATION_SECRET, request.headers, body
+    ):
+        raise HTTPException(401, "Signature not valid")
+
+    try:
+        event = json.loads(body)
+    except ValueError:
+        raise HTTPException(400, "Body is not JSON")
+    if not isinstance(event, dict):
+        raise HTTPException(400, "Unexpected body")
+
+    item = parse_transcript_event(event)
+    if item and session.active:
+        if session.bot_id and item["bot_id"] and item["bot_id"] != session.bot_id:
+            logger.warning("Session %s: ignored transcript from another bot", session.id)
         else:
-            text = transcript_data.get("text", event.get("data", {}).get("text", ""))
-            speaker = event.get("data", {}).get("speaker", None)
-            timestamp = event.get("data", {}).get("timestamp", 0.0)
-
-        if text.strip():
-            # Find the session by bot_id or use the first active session
-            bot_id = event.get("data", {}).get("bot_id", "")
-            session = session_manager.find_session_by_bot(bot_id)
-            if session:
-                await session.accumulator.add_text(text, speaker, timestamp)
+            session.enqueue_text(item["text"], item["speaker"], item["timestamp"])
 
     return {"status": "ok"}
 
@@ -451,21 +645,14 @@ async def live_webhook(request: Request):
 async def receive_audio_text(session_id: str, request: Request):
     """
     Receive transcript text from browser-based audio capture (JW Conf mode).
-    The companion device captures audio, transcribes it via Web Speech API
-    or a streaming STT service, and posts the text here.
+    Disabled until a companion capture page exists.
     """
     session = session_manager.get_session(session_id)
-    if not session:
-        raise HTTPException(404, "Session not found")
+    if not JW_CONF_ENABLED or not session or session.source != "jwconf":
+        raise HTTPException(404, "Not found")
 
     body = await request.json()
-    text = body.get("text", "")
-    speaker = body.get("speaker", None)
-    timestamp = body.get("timestamp", 0.0)
-
-    if text.strip():
-        await session.accumulator.add_text(text, speaker, timestamp)
-
+    session.enqueue_text(body.get("text", ""), body.get("speaker"), body.get("timestamp", 0.0))
     return {"status": "ok"}
 
 
@@ -512,9 +699,27 @@ async def end_live_session(session_id: str, request: Request):
     if not session:
         raise HTTPException(404, "Session not found")
 
-    body = await request.json() if request.headers.get("content-type") == "application/json" else {}
-    do_final_pass = body.get("final_pass", True)
+    body = {}
+    if (request.headers.get("content-type") or "").startswith("application/json"):
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+    do_final_pass = bool(body.get("final_pass", True))
     summary_style = body.get("summary_style", "detailed")
+    if summary_style not in SUMMARY_STYLE_CHOICES:
+        summary_style = "detailed"
+
+    # Remove the bot from the meeting first, so it leaves promptly and
+    # stops being billed, even if the final summary takes a while.
+    if session.bot_id and RECALL_API_KEY and session.active:
+        try:
+            resp = await recall_client().post(f"/bot/{session.bot_id}/leave_call/")
+            if resp.status_code >= 400:
+                # 400 also means the bot already left (meeting ended).
+                logger.info("Session %s: leave_call returned %s", session.id, resp.status_code)
+        except Exception:
+            logger.exception("Session %s: could not remove the bot", session.id)
 
     result = await session.end(
         do_final_pass=do_final_pass,
@@ -530,8 +735,8 @@ async def download_live_file(session_id: str, filename: str):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(404, "Session not found")
-    file_path = session.output_dir / filename
-    if not file_path.exists():
+    file_path = safe_child(session.output_dir, filename)
+    if not file_path or not file_path.is_file():
         raise HTTPException(404, "File not found")
     return FileResponse(
         file_path,

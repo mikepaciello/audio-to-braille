@@ -10,7 +10,7 @@ aiofiles>=23.0
 faster-whisper>=0.10.0
 
 # AI summarization
-anthropic>=0.40.0
+anthropic>=0.40.0  # extra_body is used for the effort setting
 
 # Braille translation (Python bindings for liblouis)
 # Note: liblouis C library must also be installed:
@@ -24,3 +24,6 @@ httpx>=0.25.0
 
 # File handling
 python-multipart>=0.0.6
+
+# Reads settings from a .env file
+python-dotenv>=1.0
