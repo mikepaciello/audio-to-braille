@@ -12,12 +12,12 @@ faster-whisper>=0.10.0
 # AI summarization
 anthropic>=0.40.0  # extra_body is used for the effort setting
 
-# Braille translation (Python bindings for liblouis)
-# Note: liblouis C library must also be installed:
+# Braille translation: the liblouis Python bindings ("louis") come with
+# liblouis itself, not from PyPI. (The "louis" package on PyPI is an empty
+# 2013 placeholder, so it is deliberately not listed here.)
 #   macOS:  brew install liblouis
-#   Ubuntu: sudo apt install liblouis-dev
+#   Ubuntu: sudo apt install liblouis-bin python3-louis
 #   Windows: download from liblouis.io
-louis
 
 # HTTP client (for Recall.ai bot service API)
 httpx>=0.25.0

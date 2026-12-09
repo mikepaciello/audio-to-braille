@@ -2,23 +2,36 @@
 
 This guide walks you through setting up TalkTouch (formerly Audio to Braille) on a Mac. No programming experience is needed.
 
-## Step 1: Open Terminal
+## Everyday use: no typing needed
 
-Terminal is a built-in Mac application. You can find it by pressing Command+Space, typing "Terminal", and pressing Enter.
+Once TalkTouch is set up, two files in the project folder do the work for you. Double-click them in Finder, or select one and press Command+Down Arrow with VoiceOver.
 
-## Step 2: Check Python
+- **Start TalkTouch.command** starts TalkTouch and opens it in your browser. To stop TalkTouch, close the Terminal window it opens. (If macOS asks whether to end the running process, choose Terminate.)
+- **Update TalkTouch.command** downloads the latest version from GitHub and installs any new packages. Your settings file is never changed.
 
-macOS comes with Python, but you may need a newer version. Type this command and press Enter:
+You can drag either file to the Dock or the Desktop for quick access (hold Command+Option while dragging to make an alias).
+
+The first time you open a `.command` file, macOS may ask whether you want to open it. Choose Open.
+
+## One-time setup
+
+### Step 1: Open Terminal
+
+Terminal is a built-in Mac application. Press Command+Space, type "Terminal", and press Return.
+
+### Step 2: Check Python
+
+Type this command and press Return:
 
 ```
 python3 --version
 ```
 
-You need Python 3.10 or later. If you see an older version or an error, install Python from https://www.python.org/downloads/
+You need Python 3.10 or later. If you see an older version or an error, install Python from [python.org downloads](https://www.python.org/downloads/).
 
-## Step 3: Install Homebrew (if not already installed)
+### Step 3: Install Homebrew (if not already installed)
 
-Homebrew is a package manager for Mac. Check if it is installed:
+Homebrew is a package manager for the Mac. Check whether it is installed:
 
 ```
 brew --version
@@ -32,85 +45,115 @@ If you get "command not found", install it:
 
 Follow the on-screen instructions. You may need to enter your Mac password.
 
-## Step 4: Install liblouis
+### Step 4: Install liblouis
 
-liblouis is the braille translation library. Install it with:
+liblouis is the braille translation library. Its Python bindings come with it.
 
 ```
 brew install liblouis
 ```
 
-## Step 5: Download the Project
+### Step 5: Download the project
 
 ```
 git clone https://github.com/mikepaciello/audio-to-braille.git
 cd audio-to-braille
 ```
 
-## Step 6: Install Python Dependencies
+### Step 6: Create the private Python environment and install packages
+
+Newer versions of macOS and Homebrew block installing packages into the system's Python (you would see "externally-managed-environment"). TalkTouch therefore uses its own private environment, in a hidden `.venv` folder inside the project:
 
 ```
-pip3 install -r requirements.txt
+python3 -m venv --system-site-packages .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 ```
 
-## Step 7: Set Your API Key
+`--system-site-packages` lets the environment use the liblouis bindings installed by Homebrew. After `source .venv/bin/activate`, the Terminal line starts with `(.venv)`.
 
-You need an Anthropic API key for Claude summarization. Once you have one:
+### Step 7: Set your API key
 
-```
-export ANTHROPIC_API_KEY=your-key-here
-```
+TalkTouch needs an Anthropic API key for Claude summaries. Create one in the [Claude Console API keys page](https://console.anthropic.com/settings/keys): choose Create key, and if the dialog offers other ways to connect, choose "Somewhere else" or "Continue with an API key". The Console shows the full key only once, so save it in your password manager.
 
-To make this permanent, add it to your shell profile:
+Then create your settings file from the template:
 
 ```
-echo 'export ANTHROPIC_API_KEY=your-key-here' >> ~/.zshrc
+cp .env.example .env
 ```
 
-## Step 8: Run the Demo
+To put the key in without typing it:
 
-Test that everything works:
+1. Copy this command and paste it into Terminal, **but do not press Return yet**:
+   ```
+   sed -i '' "s|^ANTHROPIC_API_KEY=.*|ANTHROPIC_API_KEY=$(pbpaste)|" .env
+   ```
+2. Copy your key (it starts with `sk-ant-`) from your password manager.
+3. Go back to Terminal and press Return. The command reads the key from the clipboard.
+4. Check it worked. This prints `1` without showing the key:
+   ```
+   grep -c ANTHROPIC_API_KEY=sk-ant- .env
+   ```
+
+Never paste the key itself into Terminal, a chat, or an email. The `.env` file stays on your Mac; Git is set never to upload it.
+
+### Step 8: Run the demo
 
 ```
 python3 demo.py
 ```
 
-You should see braille output in the demo_output folder.
+The first line says "TalkTouch Demo", and braille files appear in the `demo_output` folder. If it says "No API key set", it uses a sample summary instead; check Step 7.
 
-## Step 9: Run the Web Application
+### Step 9: Run the web application
+
+Double-click **Start TalkTouch.command**, or in Terminal:
 
 ```
 python3 app.py
 ```
 
-Open your web browser and go to http://localhost:8000
+Then open your web browser at [http://localhost:8000](http://localhost:8000).
 
-The web interface is fully accessible with VoiceOver. Press Command+F5 to enable VoiceOver if it is not already running.
+## Command cheat sheet
 
-## Step 10: Share with Testers (Optional)
+You only need these when working in Terminal. Run the first two lines each time you open a new Terminal window for TalkTouch.
 
-To let someone else access the app from their device, use ngrok:
+| Command | What it does |
+| --- | --- |
+| `cd ~/audio-to-braille` | Go to the TalkTouch folder |
+| `source .venv/bin/activate` | Switch on TalkTouch's private Python environment |
+| `python3 app.py` | Start the web app (stop it with Control+C) |
+| `python3 demo.py` | Run a quick test conversion |
+| `git pull` | Download the latest version from GitHub |
+| `pip install -r requirements.txt` | Install any new packages after an update |
+| Control+C | Stop whatever is running, or cancel a half-typed command |
+
+If Terminal seems to ignore you, or the line starts with `>`, it is waiting for the end of a command (often a missing quotation mark). Press Control+C to start again.
+
+## Sharing with testers (optional)
+
+**Caution:** TalkTouch does not yet have sign-in or a usage limit. Anyone with the link can run conversions on your API account. Share a link only with people you trust, only while testing, and turn it off afterwards.
+
+To let someone else reach the app from their device, use ngrok:
 
 ```
 brew install ngrok
 ngrok http 8000
 ```
 
-ngrok will display a public URL (like https://abc123.ngrok.io). Share that URL with your tester. The ngrok tunnel must stay open while they are using it.
+ngrok displays a public https address. Share that address with your tester. The tunnel stays open only while ngrok runs; press Control+C to close it.
 
-For live Zoom sessions with ngrok, set the BASE_URL environment variable to the ngrok URL before starting the app:
-
-```
-export BASE_URL=https://abc123.ngrok.io
-python3 app.py
-```
+For live Zoom sessions, put the ngrok https address in `BASE_URL` in your `.env` file, then restart TalkTouch.
 
 ## Troubleshooting
 
-**"No module named louis"** — Make sure liblouis is installed (Step 4) and that the Python bindings match your Python version. Try: `pip3 install louis`
+**"externally-managed-environment"**: You ran `pip3 install` outside the private environment. Run `source .venv/bin/activate` first (Step 6).
 
-**"ANTHROPIC_API_KEY not set"** — Run the export command from Step 7 in the same Terminal window where you run the app.
+**"No module named louis"**: Install liblouis with Homebrew (Step 4) and make sure the environment was created with `--system-site-packages`. Do not run `pip install louis`: the package of that name on PyPI is an empty placeholder, not the braille library.
 
-**Port 8000 already in use** — Another application is using that port. Either stop it or run TalkTouch on a different port: `uvicorn app:app --port 8001`
+**"No API key set"**: The `.env` file is missing or has no key. See Step 7.
 
-**VoiceOver not reading the live braille output** — Make sure VoiceOver is set to read live regions. In VoiceOver Utility, go to Web and check that "Automatically read web content" is enabled.
+**Port 8000 already in use**: TalkTouch may already be running. Start TalkTouch.command detects this and opens it in your browser. Otherwise, stop the other program or run `uvicorn app:app --port 8001`.
+
+**VoiceOver not reading the live braille output**: In VoiceOver Utility, go to Web and check that "Automatically read web content" is turned on.
