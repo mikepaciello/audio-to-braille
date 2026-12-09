@@ -1,4 +1,4 @@
-# Audio-to-Braille Dependencies
+# TalkTouch Dependencies
 # ================================
 
 # Web framework

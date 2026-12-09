@@ -1,6 +1,6 @@
 # Mac Setup Guide
 
-This guide walks you through setting up Audio to Braille on a Mac. No programming experience is needed.
+This guide walks you through setting up TalkTouch (formerly Audio to Braille) on a Mac. No programming experience is needed.
 
 ## Step 1: Open Terminal
 
@@ -111,6 +111,6 @@ python3 app.py
 
 **"ANTHROPIC_API_KEY not set"** — Run the export command from Step 7 in the same Terminal window where you run the app.
 
-**Port 8000 already in use** — Another application is using that port. Either stop it or run Audio to Braille on a different port: `uvicorn app:app --port 8001`
+**Port 8000 already in use** — Another application is using that port. Either stop it or run TalkTouch on a different port: `uvicorn app:app --port 8001`
 
 **VoiceOver not reading the live braille output** — Make sure VoiceOver is set to read live regions. In VoiceOver Utility, go to Web and check that "Automatically read web content" is enabled.

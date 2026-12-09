@@ -1,5 +1,5 @@
 /**
- * Audio-to-Braille — Accessible Stylesheet
+ * TalkTouch — Accessible Stylesheet
  * ==========================================
  * Design principles:
  *   - High contrast (WCAG 2.2 AA minimum 4.5:1)
@@ -95,6 +95,12 @@ header h1 {
 header p {
     color: #4b5563;
     margin-bottom: 1rem;
+}
+header p.tagline {
+    color: #1f2937;
+    font-size: 1.125rem;
+    font-weight: 600;
+    margin-bottom: 0.25rem;
 }
 
 header nav ul {

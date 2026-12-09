@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Audio-to-Braille Demo
+TalkTouch Demo
 ======================
 Demonstrates the braille conversion pipeline with a sample transcript.
 Works in two modes:
@@ -73,7 +73,7 @@ def main():
     output_dir = Path("demo_output")
     output_dir.mkdir(exist_ok=True)
 
-    print("Audio-to-Braille Demo")
+    print("TalkTouch Demo")
     print("=" * 40)
     print()
 

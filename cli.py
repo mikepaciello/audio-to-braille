@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Audio-to-Braille — Command Line Interface
+TalkTouch — Command Line Interface
 ===========================================
 Usage:
     python cli.py audio recording.mp3
@@ -29,7 +29,7 @@ from pipeline import (
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Convert audio or text to braille-ready files."
+        description="TalkTouch: convert audio or text to braille-ready files."
     )
     subparsers = parser.add_subparsers(dest="mode", help="Input mode")
 

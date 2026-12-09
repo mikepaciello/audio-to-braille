@@ -1,10 +1,12 @@
-# Audio to Braille
+# TalkTouch
 
-Convert audio, text, and live talks into braille-ready files for refreshable braille displays and embossers.
+**Talks you can touch.** Convert audio, text, and live talks into braille-ready files for refreshable braille displays and embossers.
+
+TalkTouch was previously called Audio to Braille. The repository keeps its original name, `audio-to-braille`.
 
 ## What It Does
 
-Audio to Braille is an open-source tool that converts spoken and recorded content into braille. It serves blind and deaf-blind individuals who use refreshable braille displays or braille embossers to read.
+TalkTouch is an open-source tool that converts spoken and recorded content into braille. It serves blind and deaf-blind individuals who use refreshable braille displays or braille embossers to read.
 
 The tool supports two modes:
 

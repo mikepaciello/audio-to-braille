@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Audio-to-Braille — Web Application
+TalkTouch — Web Application
 ====================================
 FastAPI backend with:
   - Batch processing: upload audio/text, get braille files
@@ -301,7 +301,7 @@ async def process_job(job_id: str):
 
 # ── FastAPI App ──
 
-app = FastAPI(title="Audio to Braille", version="1.1.0")
+app = FastAPI(title="TalkTouch", version="1.2.0")
 
 
 # ── Live Session Manager ──
