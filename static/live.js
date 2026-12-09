@@ -1,5 +1,5 @@
 /**
- * Audio-to-Braille — Live Session Client
+ * TalkTouch — Live Session Client
  * ========================================
  * Manages:
  *   - Session setup (Zoom; JW Conf is hidden until its capture page exists)

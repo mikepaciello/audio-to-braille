@@ -266,3 +266,13 @@ def test_malformed_requests_are_refused_cleanly(recall):
         assert post_event(c, sid, s.webhook_token, None, raw=body, headers=sign(body)).status_code == 400
         body = b"{bad json"
         assert post_event(c, sid, s.webhook_token, None, raw=body, headers=sign(body)).status_code == 400
+
+
+def test_pages_use_the_talktouch_name():
+    with TestClient(A.app) as c:
+        for path, title in [("/", "TalkTouch: Batch Convert"), ("/live", "TalkTouch: Live Session"),
+                            ("/help", "TalkTouch: Help")]:
+            page = c.get(path).text
+            assert f"<title>{title}</title>" in page
+            assert "<h1>TalkTouch</h1>" in page and "Talks you can touch." in page
+            assert "blob/main/LICENSE" in page

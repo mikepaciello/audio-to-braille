@@ -1,5 +1,5 @@
 /**
- * Audio-to-Braille — Batch Processing Client
+ * TalkTouch — Batch Processing Client
  * =============================================
  * Accessible JavaScript with:
  *   - ARIA tabs pattern (arrow key navigation)

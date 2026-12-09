@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Audio-to-Braille Pipeline
+TalkTouch Pipeline
 ==========================
 Core processing pipeline with three stages:
   1. Transcription  — faster-whisper (local, offline)
