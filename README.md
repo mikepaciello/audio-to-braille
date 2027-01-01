@@ -96,6 +96,8 @@ python app.py
 # Open http://localhost:8000 in your browser
 ```
 
+TalkTouch listens only on your own computer. To let other devices on your network reach it, set `BRAILLE_HOST=0.0.0.0` in `.env`; do this only on a network you trust, because TalkTouch has no sign-in yet.
+
 ### Run from the Command Line
 
 ```bash
@@ -120,7 +122,7 @@ Live Zoom sessions use [Recall.ai](https://www.recall.ai/) meeting bots.
    - `RECALL_API_KEY` and `RECALL_REGION` (for example `us-west-2`)
    - `RECALL_WORKSPACE_VERIFICATION_SECRET` (starts with `whsec_`)
    - `BASE_URL`, your public **https** address
-3. If running locally, start ngrok (`ngrok http 8000`) and use its https address as `BASE_URL`.
+3. If running locally, start ngrok (`ngrok http 127.0.0.1:8000`) and use its https address as `BASE_URL`.
 4. Ask the meeting host to allow closed captions (Zoom: Host caption control, "Allow Closed Captioning", and automated captions turned on).
 5. Start the web app: `python app.py`, then open http://localhost:8000/live
 6. Paste the Zoom meeting link and choose Start Live Session.

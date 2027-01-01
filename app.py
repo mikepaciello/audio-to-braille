@@ -765,8 +765,22 @@ async def help_page():
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon():
+    return FileResponse(STATIC_DIR / "favicon.svg", media_type="image/svg+xml")
+
+
 # ── Startup ──
+
+def server_host() -> str:
+    """Address to listen on. Defaults to this computer only (127.0.0.1).
+
+    Set BRAILLE_HOST=0.0.0.0 in .env only if you deliberately want other
+    devices on your network to reach TalkTouch.
+    """
+    return os.getenv("BRAILLE_HOST", "").strip() or "127.0.0.1"
+
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host=server_host(), port=8000)
