@@ -82,24 +82,22 @@ pip install -r requirements.txt
 
 TalkTouch needs an Anthropic API key for Claude summaries. Create one in the [Claude Console API keys page](https://console.anthropic.com/settings/keys): choose Create key, and if the dialog offers other ways to connect, choose "Somewhere else" or "Continue with an API key". The Console shows the full key only once, so save it in your password manager.
 
-Then create your settings file from the template:
+To put the key in without typing it or showing it on screen:
 
-```
-cp .env.example .env
-```
+1. In Terminal, in the TalkTouch folder, run:
+   ```
+   python3 set_api_key.py
+   ```
+2. It asks you to paste the key. Copy your key (it starts with `sk-ant-`), return to Terminal, and press Command+V. Nothing appears on screen; that is deliberate.
+3. Press Return. It replies "Saved." and shows the key's last four characters. Compare those with the key in the Claude Console.
 
-To put the key in without typing it:
+If `.env` doesn't exist yet, the script creates it from `.env.example`. If what you pasted doesn't look like an Anthropic key, it changes nothing and says so.
 
-1. Copy this command and paste it into Terminal, **but do not press Return yet**:
-   ```
-   sed -i '' "s|^ANTHROPIC_API_KEY=.*|ANTHROPIC_API_KEY=$(pbpaste)|" .env
-   ```
-2. Copy your key (it starts with `sk-ant-`) from your password manager.
-3. Go back to Terminal and press Return. The command reads the key from the clipboard.
-4. Check it worked. This prints `1` without showing the key:
-   ```
-   grep -c ANTHROPIC_API_KEY=sk-ant- .env
-   ```
+The same steps replace an old key with a new one.
+
+### When your API key is about to expire
+
+Anthropic emails you before a key expires. Create a new key in the Claude Console, put it in `.env` with the steps above, run `python3 demo.py` to confirm it works, then delete the old key in the Console. Only open the Console directly, never through a link in an email.
 
 Never paste the key itself into Terminal, a chat, or an email. The `.env` file stays on your Mac; Git is set never to upload it.
 
