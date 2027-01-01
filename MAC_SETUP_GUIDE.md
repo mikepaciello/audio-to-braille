@@ -143,7 +143,7 @@ To let someone else reach the app from their device, use ngrok:
 
 ```
 brew install ngrok
-ngrok http 8000
+ngrok http 127.0.0.1:8000
 ```
 
 ngrok displays a public https address. Share that address with your tester. The tunnel stays open only while ngrok runs; press Control+C to close it.
