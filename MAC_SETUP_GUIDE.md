@@ -11,7 +11,13 @@ Once TalkTouch is set up, two files in the project folder do the work for you. D
 
 You can drag either file to the Dock or the Desktop for quick access (hold Command+Option while dragging to make an alias).
 
-The first time you open a `.command` file, macOS may ask whether you want to open it. Choose Open.
+If you downloaded TalkTouch with `git clone` (Step 5), the launchers open straight away. If you downloaded it as a ZIP file instead, recent versions of macOS (Sequoia and later) block them the first time, and right-clicking no longer gets past the warning. To allow a launcher:
+
+1. Double-click it once and dismiss the warning.
+2. Open System Settings, then Privacy & Security.
+3. Near the bottom, under Security, choose Open Anyway next to the launcher's name, then confirm. You may be asked for your Mac password.
+
+You only need to do this once for each launcher.
 
 ## One-time setup
 
@@ -151,6 +157,8 @@ For live Zoom sessions, put the ngrok https address in `BASE_URL` in your `.env`
 **"externally-managed-environment"**: You ran `pip3 install` outside the private environment. Run `source .venv/bin/activate` first (Step 6).
 
 **"No module named louis"**: Install liblouis with Homebrew (Step 4) and make sure the environment was created with `--system-site-packages`. Do not run `pip install louis`: the package of that name on PyPI is an empty placeholder, not the braille library.
+
+Homebrew installs the braille library for its own Python version. If your `python3` is a different version, the library is not found. To fix it, delete the `.venv` folder and create it again with Homebrew's Python, for example `$(brew --prefix python)/bin/python3 -m venv --system-site-packages .venv`, then repeat Step 6. The same fix applies if braille stops working after a Homebrew upgrade.
 
 **"No API key set"**: The `.env` file is missing or has no key. See Step 7.
 
